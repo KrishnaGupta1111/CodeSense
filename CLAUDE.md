@@ -134,7 +134,13 @@ MCP server, BYOK, deployment, CI, demo video.
 - Server-side sessions: cookie holds only a random session id; the user's GitHub token never reaches the browser.
 - Unique (repo, PR, head_sha) on reviews: duplicate webhook deliveries or double clicks don't trigger a second review of the same commit.
 - Check repo access with the user's own GitHub token before using the App's installation token; return 404 (not 403) so private repos aren't revealed.
+- venv + requirements.txt over Poetry/uv: simplest, no extra tool to learn.
+- SQLAlchemy 2.0 async + asyncpg: async fits FastAPI; pgvector has SQLAlchemy support; Alembic plugs in when tables arrive.
+- Only Postgres runs in Docker; backend runs locally with uvicorn --reload: fast edit-reload loop. Host port 5435 (5432–5434 are taken by other Postgres instances on this machine).
+- pydantic-settings loads .env into a typed Settings object; a missing required value stops the app at startup. Settings are declared only when a step needs them.
 
 ## Current status
-- Step 0 done (pending final review): PRD.md, ARCHITECTURE.md, DATABASE.md, API.md, DECISIONS.md in `docs/`.
-  **Next: Step 1 (Setup).** No code written yet.
+- Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
+- Step 1 (Setup) code written: backend/app (main.py with /health, config.py, db.py), docker-compose.yml (pgvector, port 5435),
+  db/init (CREATE EXTENSION vector), .env.example, .gitignore, README. **Pending:** user runs/verifies it and registers the GitHub App.
+  **Next after that: Step 2 (Dashboard).**

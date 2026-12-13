@@ -27,6 +27,10 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-19 | One review per commit (unique constraint) | Data |
 | D-20 | Never execute reviewed code | Security |
 | D-21 | Postpone Redis, MCP, evals, etc. | Scope |
+| D-22 | venv + requirements.txt | Stack |
+| D-23 | SQLAlchemy 2.0 async + asyncpg | Stack |
+| D-24 | Only Postgres in Docker, backend runs locally | Infra |
+| D-25 | pydantic-settings for config | Stack |
 
 ---
 
@@ -188,6 +192,34 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
   memory, verifier agent, Redis queue, MCP server, BYOK, deployment and CI.
 - **Why:** end-to-end value first. Each later item is easier to add, and to measure, on a working baseline.
 - **Gave up:** the prototype lacks production hardening. This is stated openly in the [PRD](PRD.md).
+
+## Setup (Step 1)
+
+### D-22 · venv + requirements.txt
+- **Chose:** Python's built-in `venv` and a `requirements.txt` with minimum versions.
+- **Over:** Poetry or uv.
+- **Why:** nothing extra to install or learn, and everyone knows it.
+- **Gave up:** no lockfile, so exact versions can drift between installs. We can pin with `pip freeze` if that becomes a problem.
+
+### D-23 · SQLAlchemy 2.0 (async) + asyncpg
+- **Chose:** SQLAlchemy's async engine with the `asyncpg` driver.
+- **Over:** raw `asyncpg`, or the sync `psycopg` driver.
+- **Why:** async matches FastAPI, so the server isn't blocked while it waits on the database. SQLAlchemy gives a connection pool and
+  works with Alembic (migrations, from Step 2) and `pgvector` (Step 4).
+- **Gave up:** an extra library layer to learn, compared with raw SQL.
+
+### D-24 · Only Postgres in Docker, backend runs locally
+- **Chose:** Docker Compose runs only the database. The backend runs with `uvicorn --reload` on the host.
+  The host port is **5435**, because 5432–5434 are already used by other Postgres instances on this machine.
+- **Over:** containerising the backend too.
+- **Why:** instant reload on code changes, simple debugging, and nothing to rebuild.
+- **Gave up:** "works on my machine" risk, because the backend environment isn't containerised. That's fine until deployment (Later).
+
+### D-25 · pydantic-settings for config
+- **Chose:** a typed `Settings` class that loads `.env`. Each setting is declared only when a step needs it.
+- **Over:** reading `os.environ` all over the code.
+- **Why:** one place for config, with types checked. A missing required value stops the app at startup with a clear error.
+- **Gave up:** nothing significant. It's one more dependency, but it's part of the Pydantic ecosystem we already use.
 
 ---
 

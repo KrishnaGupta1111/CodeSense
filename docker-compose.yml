@@ -1,0 +1,25 @@
+# Local development database: PostgreSQL with the pgvector extension.
+# Start:  docker compose up -d      Stop:  docker compose stop
+# Values come from the .env file next to this file.
+services:
+  db:
+    image: pgvector/pgvector:pg17   # official Postgres 17 image with pgvector pre-installed
+    container_name: codesense-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    ports:
+      - "${POSTGRES_PORT:-5435}:5432"   # host:container
+    volumes:
+      - pgdata:/var/lib/postgresql/data          # data survives container restarts
+      - ./db/init:/docker-entrypoint-initdb.d:ro # SQL here runs once, on first start
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  pgdata:
