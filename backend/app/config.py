@@ -20,7 +20,7 @@ class Settings(BaseSettings):
         extra="ignore",  # .env holds keys for later steps; ignore the ones not declared yet
     )
 
-    database_url: str  # required: e.g. postgresql+asyncpg://user:pass@localhost:5433/codesense
+    database_url: str  # required: e.g. postgresql+asyncpg://USER:PASSWORD@localhost:5435/DBNAME
 
 
 settings = Settings()
