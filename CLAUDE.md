@@ -1,0 +1,140 @@
+# AI PR Reviewer — Project Context
+
+This file is the single source of truth for the project. Read it fully before doing anything.
+
+## About the developer
+- Fresher with 2–3 software internships (MERN stack, Python/FastAPI).
+- Targeting **AI Engineer, GenAI Engineer and Agentic AI Engineer** roles. This is the main resume project.
+- Main goal: **understand how to build multi-agent systems and RAG**, well enough to explain every decision to a recruiter.
+- Machine: Windows 11, Python 3.13, Node 24, Docker 29, Git. Editor: Antigravity + Claude Code.
+
+## How to work with me (important)
+1. **One step at a time.** Build only the current step. Do not jump ahead or scaffold future steps.
+2. **Explain before coding.** Before each step, explain in simple language what we are building, the key concept, and why. Keep it concise.
+3. **Wait for my approval** before starting each new step.
+4. **Keep it simple.** No technology, abstraction or file that the current step doesn't need. Don't add anything outside this plan without asking.
+5. **Explain decisions** so I can answer "why this over that?" in interviews. When a real decision is made, add one line to the Decisions log below.
+6. **Tell me how to run and test** what was built at the end of each step.
+7. The plan is locked. Don't redesign it. If something truly doesn't work, explain the problem and propose the smallest fix.
+8. Teach While Building: I want to learn AI Engineering through this project. Whenever we introduce a new concept, library, design pattern, or AI technique, explain what it is, how it works, and why we are using it. Don't assume I already understand the underlying concepts.
+
+## What we're building
+An **AI code reviewer for GitHub pull requests** (similar to CodeRabbit), for Python, JavaScript and TypeScript code.
+When a PR is opened, 3 specialist AI agents review the changed code using RAG over the whole codebase,
+find problems, and suggest fixes. Results appear **on our dashboard** and **as comments on the GitHub PR**.
+
+## Architecture
+```
+GitHub (PR opened) ──webhook──► FastAPI backend ◄──── Next.js dashboard
+                                     │
+                                     ├─ GitHub API (repos, PRs, diffs, files, post comments)
+                                     ├─ RAG index: Tree-sitter chunks → Gemini embeddings → Postgres + pgvector
+                                     └─ LangGraph review workflow:
+
+   prepare_context ──► Security agent     ┐
+   (PR diff +          Correctness agent   ├─ run in parallel ──► merge_results ──► save to DB
+    hybrid RAG)        Testing agent       ┘                                       ├─► dashboard
+                       (each has a search_codebase tool = Agentic RAG)            └─► GitHub PR comments
+```
+
+- `prepare_context` and `merge_results` are **plain Python functions (graph nodes), not LLM agents**.
+  - `prepare_context`: fetches the PR diff and runs RAG retrieval **once**, shared by all agents.
+  - `merge_results`: combines the 3 findings lists, removes duplicates, sorts by severity. No LLM call.
+- Only the 3 agents use the LLM.
+
+## The 3 agents
+| Agent | Finds |
+|---|---|
+| Security | Injection (SQL/command), auth/authorization gaps, exposed secrets, unsafe input handling |
+| Correctness | Bugs, logic errors, edge cases, missing error handling, broken callers, obvious performance bugs |
+| Testing | Missing tests for changed code, missing edge-case tests, weak assertions |
+
+Each agent returns **structured output (Pydantic)**: a list of findings, each with
+`file`, `line`, `severity` (high/medium/low), `title`, `explanation`, `suggested_fix` (code).
+
+## RAG design
+1. **Normal RAG (Step 4):** index the repo. Tree-sitter splits code into functions/classes (chunks with file path +
+   line numbers) → Gemini embeddings → stored in Postgres with pgvector. In `prepare_context`, retrieve code related to
+   the changed functions and pass it to the agents along with the diff.
+2. **Hybrid search (Step 4):** combine Postgres full-text keyword search + pgvector similarity search, merged with
+   Reciprocal Rank Fusion (RRF). Keyword search finds exact names; vectors find similar meaning.
+3. **Agentic RAG (Step 5):** each agent also gets a `search_codebase(query)` tool to fetch more context when it
+   needs it (e.g. the Testing agent searching for existing tests). Limit: max 3 tool calls per agent.
+
+## Tech stack
+| Part | Choice | Why |
+|---|---|---|
+| Frontend | Next.js + TypeScript + Tailwind | Industry standard; builds on my React knowledge |
+| Backend | FastAPI (Python) | AI ecosystem is Python; async; quick to build |
+| LLM | Gemini (paid key) via `langchain-google-genai` | Key I have; long context. Model name comes from `.env`, never hardcoded |
+| Embeddings | Gemini embedding model | Same provider, one key. Model name from `.env` |
+| Orchestration | LangGraph | Shared state, parallel agents, explicit control flow |
+| LLM integration | LangChain (only `langchain-core` + `langchain-google-genai`: model wrapper, `@tool`, structured output) | Thin layer; no chains, AgentExecutor or LangChain retrievers. RAG code is written by us |
+| Code parsing | Tree-sitter | Chunks by function/class instead of random text |
+| Database | PostgreSQL + pgvector (Docker locally) | One DB for app data and vectors |
+| GitHub integration | **GitHub App** (not a plain OAuth app) | One app does user login, webhooks and posting comments as a bot |
+| Long tasks | FastAPI background task + status polling from the dashboard | Reviews take 30–60s; UI stays responsive |
+| Local webhooks | smee.io | Forwards GitHub webhooks to localhost |
+
+## GitHub App setup
+- Permissions: Contents **read**, Pull requests **read & write**, Metadata **read**. Nothing else.
+- Subscribe to the `pull_request` event (opened, synchronize).
+- Dashboard login uses the GitHub App's user authorization flow ("Sign in with GitHub").
+- Comments are posted as a PR review with event **"COMMENT" only**. The bot must never approve, request changes or merge.
+
+## Basic safety rules (even in the prototype)
+- All secrets (Gemini key, GitHub App private key, client secret, webhook secret) go in `.env`, which is in `.gitignore`. Provide `.env.example`.
+- Verify the webhook HMAC signature (`X-Hub-Signature-256`) on the raw body before processing.
+- Never execute code from the reviewed repository.
+- Reply to webhooks quickly; do the review in the background.
+
+## Prototype build steps
+0. **Design docs (before any code):** create lightweight docs in `docs/` (a few pages each, diagrams in Mermaid):
+   `PRD.md` (problem, users, goals, prototype features, out of scope, success criteria),
+   `ARCHITECTURE.md` (system diagram, review-flow sequence diagram, LangGraph graph, RAG pipeline, tech trade-offs),
+   `DATABASE.md` (ER diagram + table descriptions), `API.md` (backend endpoints + webhook),
+   `DECISIONS.md` (decision records: chose X over Y because…). Keep them updated as the code changes.
+1. **Setup:** project structure, FastAPI app, Postgres + pgvector via Docker Compose, `.env`, register the GitHub App (guide me through it).
+2. **Dashboard:** Sign in with GitHub → list repos → list a repo's open PRs.
+3. **First working review:** a single LLM agent reviews the PR diff only; results are saved and shown on the dashboard. (End-to-end works here.)
+4. **RAG:** Tree-sitter chunking → embeddings → pgvector + full-text → hybrid search; add retrieved context to the review.
+5. **Multi-agent + Agentic RAG:** LangGraph with `prepare_context` → Security, Correctness, Testing (parallel, each with `search_codebase`) → `merge_results`.
+6. **Post to GitHub:** findings appear as inline PR review comments with suggested fixes.
+7. **Webhooks:** new or updated PRs are reviewed automatically.
+
+## Token optimization (build each item in its step, not earlier)
+Based on how real reviewers (Cloudflare, PR-Agent, CodeRabbit, Greptile) keep costs low. Target: ~25K–45K tokens per typical PR.
+1. **File filtering (Step 3):** skip lockfiles, binaries/images, generated/minified files, and deletion-only hunks.
+2. **Diff hunks only + token budget (Step 3):** send changed hunks with ~3 lines of context, not whole files. Add files
+   until a token budget is reached; list remaining files by name only.
+3. **Cache-friendly prompt order (Step 3):** fixed instructions first → shared PR context → agent-specific part last.
+   No dates, IDs or other changing values at the start of prompts.
+4. **Precise RAG (Step 4):** first include definitions and callers of the changed functions (Tree-sitter), then fill the
+   rest with hybrid search results (top few chunks only). Better first context means fewer agentic searches.
+5. **Simple rule-based risk tiers (Step 5), no LLM:** small/docs-only PRs → agents run without the search tool;
+   skip the Testing agent if no code changed; always run Security when sensitive files (auth, DB, config) change.
+- Later: model routing (cheaper Gemini model for easy checks), incremental reviews on new commits, measure with LangSmith.
+
+## Later (NOT in the prototype; don't build until asked)
+Evals (benchmark PRs, precision/recall), observability (LangSmith), guardrails (prompt-injection defence,
+secret redaction), human-in-the-loop approval, feedback memory (👍/👎), verifier agent, job queue (Redis),
+MCP server, BYOK, deployment, CI, demo video.
+
+## Decisions log
+- GitHub App instead of OAuth App: login + webhooks + bot comments in one; fine-grained permissions.
+- 3 agents (Security, Correctness, Testing): testing issues are concrete and measurable; maintainability comments are subjective and noisy.
+- prepare_context / merge_results are plain functions: no repeated retrieval, no extra LLM calls.
+- Normal RAG first, then Agentic RAG: reliable baseline before letting agents search on their own.
+- Postgres + pgvector instead of a separate vector DB: one database, simpler.
+- Redis, queues, MCP postponed until the prototype works.
+- Token optimizations copied from production reviewers (file filtering, diff-only, token budget, cache-friendly prompts,
+  precise RAG, rule-based risk tiers). Our coordinator → specialists → dedupe design matches Cloudflare's production reviewer.
+- Index a repo on its first review; store the indexed commit SHA and re-index only if the default branch moved: no wasted embedding calls.
+- merge_results dedupes by same file + nearby line + similar title: deterministic and free, no LLM needed.
+- Server-side sessions: cookie holds only a random session id; the user's GitHub token never reaches the browser.
+- Unique (repo, PR, head_sha) on reviews: duplicate webhook deliveries or double clicks don't trigger a second review of the same commit.
+- Check repo access with the user's own GitHub token before using the App's installation token; return 404 (not 403) so private repos aren't revealed.
+
+## Current status
+- Step 0 done (pending final review): PRD.md, ARCHITECTURE.md, DATABASE.md, API.md, DECISIONS.md in `docs/`.
+  **Next: Step 1 (Setup).** No code written yet.

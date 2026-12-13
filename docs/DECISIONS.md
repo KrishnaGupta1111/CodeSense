@@ -1,0 +1,201 @@
+# Decisions — CodeSense
+
+**Last updated:** 2026-12-13
+Each record answers: **what we chose, over what, why, and what we gave up.**
+The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a record whenever a real decision is made (template at the end).
+
+| # | Decision | Area |
+|---|---|---|
+| D-01 | GitHub App over OAuth App | Integration |
+| D-02 | Bot only comments, never approves/merges | Integration |
+| D-03 | FastAPI (Python) backend | Stack |
+| D-04 | Next.js + TypeScript dashboard | Stack |
+| D-05 | Gemini, model names from `.env` | Stack |
+| D-06 | LangGraph for orchestration | Agents |
+| D-07 | Thin LangChain only | Agents |
+| D-08 | 3 specialist agents: Security, Correctness, Testing | Agents |
+| D-09 | Plain-function coordinator and merger | Agents |
+| D-10 | Postgres + pgvector over a separate vector DB | RAG |
+| D-11 | Tree-sitter chunks over fixed-size chunks | RAG |
+| D-12 | Hybrid search + RRF over vector-only | RAG |
+| D-13 | Normal RAG first, then capped Agentic RAG | RAG |
+| D-14 | Index on first review, re-index when the branch moves | RAG |
+| D-15 | Token optimizations from production reviewers | Cost |
+| D-16 | Background task + polling over queue/WebSockets | Infra |
+| D-17 | Server-side sessions | Security |
+| D-18 | Repo access check with the user's token | Security |
+| D-19 | One review per commit (unique constraint) | Data |
+| D-20 | Never execute reviewed code | Security |
+| D-21 | Postpone Redis, MCP, evals, etc. | Scope |
+
+---
+
+## Integration
+
+### D-01 · GitHub App over OAuth App
+- **Chose:** a GitHub App, used for user login, webhooks and posting comments.
+- **Over:** an OAuth App + personal access token, or a separate bot account.
+- **Why:** one registration covers login, webhooks and bot comments. Its permissions are fine-grained (Contents read,
+  PRs read/write, Metadata read). Comments appear as the app (`codesense[bot]`), not as a person.
+- **Gave up:** more setup (private key, JWT → installation tokens). Users must install the App on their repos.
+
+### D-02 · Bot only comments
+- **Chose:** post PR reviews with `event: "COMMENT"` only.
+- **Over:** letting the bot request changes or approve.
+- **Why:** AI findings can be wrong. A human must stay in charge of merge decisions. This is also a safer permission story.
+- **Gave up:** can't block a PR automatically on a high-severity finding.
+
+## Stack
+
+### D-03 · FastAPI (Python) backend
+- **Chose:** FastAPI.
+- **Over:** Node/Express (which I already know from MERN), or Django.
+- **Why:** the AI ecosystem (LangGraph, Tree-sitter bindings, Gemini SDK) is Python-first. FastAPI is async, light and
+  uses Pydantic, the same library we use for the agents' structured output.
+- **Gave up:** two languages in the project (Python backend, TypeScript frontend).
+
+### D-04 · Next.js + TypeScript + Tailwind dashboard
+- **Chose:** Next.js with TypeScript and Tailwind.
+- **Over:** plain React (Vite), or server-rendered templates from FastAPI.
+- **Why:** industry standard. It builds on my React knowledge, and TypeScript catches API-shape mistakes.
+- **Gave up:** a separate frontend server and CORS/cookie setup between ports 3000 and 8000.
+
+### D-05 · Gemini, with model names from `.env`
+- **Chose:** Gemini for both the LLM and the embeddings. Model names are read from `.env`, never hardcoded.
+- **Over:** mixing providers, or hardcoding a model.
+- **Why:** one paid key and one provider. Long context fits diffs + RAG context. Changing the model is a config change, which helps when trying cheaper models later.
+- **Gave up:** tied to one provider's quality and pricing. Changing the embedding model means re-indexing, because vector dimensions differ.
+
+## Agents
+
+### D-06 · LangGraph for orchestration
+- **Chose:** LangGraph.
+- **Over:** hand-written `asyncio` code, LangChain `AgentExecutor`, or CrewAI.
+- **Why:** an explicit graph with typed shared state and built-in parallel branches (fan-out / fan-in). The control
+  flow is visible, so it is easy to debug and explain. A reducer lets parallel agents append findings safely.
+- **Gave up:** a framework dependency and a learning curve, compared with plain code.
+
+### D-07 · Thin LangChain only
+- **Chose:** only `langchain-core` + `langchain-google-genai`, for the model wrapper, `@tool` and structured output.
+- **Over:** full LangChain (chains, retrievers, vector store wrappers).
+- **Why:** we write the RAG ourselves, so we understand and control every step (chunking, SQL, RRF). Fewer hidden abstractions.
+- **Gave up:** more code to write ourselves than with ready-made retrievers.
+
+### D-08 · 3 specialist agents: Security, Correctness, Testing
+- **Chose:** three focused agents running in parallel.
+- **Over:** one general reviewer agent, or adding a Maintainability/Style agent.
+- **Why:** narrow prompts give sharper findings and can be tuned separately. Running them in parallel means no extra
+  wait. Testing issues are concrete and measurable. Style/maintainability comments are subjective, noisy, and linters already cover them.
+- **Gave up:** about 3× the prompt tokens of a single agent. This is partly reduced by the shared, cache-friendly context (D-15).
+
+### D-09 · Plain-function coordinator and merger
+- **Chose:** `prepare_context` and `merge_results` as plain Python graph nodes.
+- **Over:** an LLM "supervisor" agent that routes work and merges results.
+- **Why:** routing and dedupe are rule-based. An LLM would add cost, latency and randomness for no benefit. RAG runs
+  **once** and is shared by all agents. Dedupe rule: same file + nearby line + similar title.
+- **Gave up:** can't route on meaning (e.g. "this looks like auth code"). We use file-path rules instead.
+
+## RAG
+
+### D-10 · Postgres + pgvector over a separate vector DB
+- **Chose:** one Postgres database with the pgvector extension.
+- **Over:** Pinecone, Chroma, Weaviate or Qdrant next to Postgres.
+- **Why:** one database for app data, vectors **and** full-text search, so hybrid search runs in SQL and stays
+  consistent with app data. One fewer service to run.
+- **Gave up:** specialised vector DBs scale and tune better at very large sizes. That isn't needed at prototype scale.
+
+### D-11 · Tree-sitter chunks over fixed-size chunks
+- **Chose:** split code into functions, classes and methods with Tree-sitter, keeping file path + line numbers.
+- **Over:** fixed-size text chunks (e.g. 500 tokens with overlap).
+- **Why:** each chunk is a meaningful unit, never half a function. Line numbers let us cite locations precisely. Symbol
+  names allow exact lookup of definitions and callers (precise RAG).
+- **Gave up:** one grammar per language (Python, JS, TS), and more parsing code. Very large functions may need splitting.
+
+### D-12 · Hybrid search + RRF over vector-only
+- **Chose:** Postgres full-text (keyword) search + pgvector similarity search, merged with Reciprocal Rank Fusion (`k = 60`).
+- **Over:** vector search only, or a weighted sum of scores.
+- **Why:** code is full of exact identifiers (`get_user_by_id`), which embeddings match poorly. Keyword search catches
+  them, and vectors catch similar meaning. RRF merges by **rank**, so the two very different score scales never need normalizing.
+- **Gave up:** two queries per search, and some extra code.
+
+### D-13 · Normal RAG first, then capped Agentic RAG
+- **Chose:** fixed retrieval in `prepare_context` (Step 4), then add a `search_codebase` tool per agent (Step 5), with a **max of 3 calls**.
+- **Over:** agentic-only retrieval from the start, or no agentic retrieval.
+- **Why:** a reliable baseline comes first, and it can be measured. Good up-front context means fewer agent searches. The cap
+  bounds cost and latency, and stops search loops.
+- **Gave up:** an agent may occasionally need a 4th search it can't make.
+
+### D-14 · Index on first review, re-index when the branch moves
+- **Chose:** index a repo on its first review. Store the indexed commit SHA, and re-index only if the default branch has moved.
+- **Over:** indexing every repo at install time, or re-indexing on every review.
+- **Why:** no embedding calls for repos nobody reviews, and none for unchanged code.
+- **Gave up:** the first review of a repo is slower. A re-index is all-or-nothing (incremental indexing is Later).
+
+## Cost
+
+### D-15 · Token optimizations from production reviewers
+- **Chose:**
+  - File filtering (lockfiles, binaries, generated files, deletion-only hunks)
+  - Diff hunks with about 3 lines of context, within a token budget
+  - Cache-friendly prompt order (fixed → shared → agent-specific)
+  - Precise RAG first
+  - Rule-based risk tiers
+- **Over:** sending whole files and full context to every agent.
+- **Why:** these are patterns used by production AI reviewers. Target: **~25K–45K tokens per typical PR**, tracked in `reviews.tokens_used`.
+- **Gave up:** with very large PRs, some files are listed by name only and not reviewed in depth.
+
+## Infra
+
+### D-16 · Background task + polling over a queue or WebSockets
+- **Chose:** FastAPI `BackgroundTasks`, with the dashboard polling `GET /reviews/{id}` every few seconds.
+- **Over:** Redis + Celery/RQ, or WebSockets / server-sent events.
+- **Why:** reviews take 30–60 s. This keeps the API and webhook responsive with no extra infrastructure.
+- **Gave up:** jobs are lost if the server restarts mid-review, and there are no retries or concurrency limits. A queue is listed under Later.
+
+## Security & data
+
+### D-17 · Server-side sessions
+- **Chose:** the cookie holds only a random `session_id` (`HttpOnly`). The user's GitHub token is stored server-side in `sessions`.
+- **Over:** storing the GitHub token, or a JWT containing it, in the browser.
+- **Why:** the token never reaches the browser, so page scripts can't steal it. Logout truly ends the session.
+- **Gave up:** a database lookup on every authenticated request.
+
+### D-18 · Repo access check with the user's token
+- **Chose:** before using the App's installation token for a repo, confirm with the **user's** token that they can see that repo.
+  If not, return `404`.
+- **Over:** trusting any signed-in user for any repo where the App is installed.
+- **Why:** the installation token can read every repo in the installation. Without this check, a user could review, or
+  read reviews of, a private repo they don't have access to. `404` instead of `403` doesn't reveal that the repo exists.
+- **Gave up:** one extra GitHub API call per request.
+
+### D-19 · One review per commit
+- **Chose:** a unique `(repository_id, pr_number, head_sha)` constraint on `reviews`.
+- **Over:** application-level checks only.
+- **Why:** GitHub can deliver the same webhook more than once, and users double-click. The database rule guarantees no
+  duplicate reviews or duplicate PR comments. A new push gives a new SHA, so it gets a new review.
+- **Gave up:** to re-run a review of the same commit, you have to delete the old review first.
+
+### D-20 · Never execute reviewed code
+- **Chose:** reviewed code is only parsed (Tree-sitter) and sent to the LLM as text. It is never run, installed or tested.
+- **Over:** running the repo's tests or linters to support findings.
+- **Why:** PR code is untrusted. Running it would need a sandbox, which is a big security and infrastructure cost.
+- **Gave up:** findings can't be confirmed by running the code.
+
+## Scope
+
+### D-21 · Postpone Redis, MCP, evals and similar
+- **Chose:** build the 7-step prototype first. These come later: evals, LangSmith, guardrails, human-in-the-loop, feedback
+  memory, verifier agent, Redis queue, MCP server, BYOK, deployment and CI.
+- **Why:** end-to-end value first. Each later item is easier to add, and to measure, on a working baseline.
+- **Gave up:** the prototype lacks production hardening. This is stated openly in the [PRD](PRD.md).
+
+---
+
+## Template
+```markdown
+### D-XX · <Chose X over Y>
+- **Chose:**
+- **Over:**
+- **Why:**
+- **Gave up:**
+```

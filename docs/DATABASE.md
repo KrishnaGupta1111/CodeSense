@@ -1,0 +1,133 @@
+# Database — CodeSense
+
+**Status:** Prototype design · **Last updated:** 2026-12-13
+One **PostgreSQL** database with the **pgvector** extension holds both app data and code embeddings
+(see [ARCHITECTURE.md](ARCHITECTURE.md)).
+
+## 1. ER diagram
+```mermaid
+erDiagram
+    USERS ||--o{ SESSIONS : "has"
+    USERS ||--o{ REVIEWS : "triggers (manual)"
+    REPOSITORIES ||--o{ REVIEWS : "has"
+    REPOSITORIES ||--o{ CODE_CHUNKS : "indexed into"
+    REVIEWS ||--o{ FINDINGS : "produces"
+
+    USERS {
+        bigint id PK
+        bigint github_user_id UK
+        text login
+        text avatar_url
+        timestamptz created_at
+    }
+    SESSIONS {
+        text id PK "random token, sent as cookie"
+        bigint user_id FK
+        text github_access_token "user token, server-side only"
+        timestamptz expires_at
+        timestamptz created_at
+    }
+    REPOSITORIES {
+        bigint id PK
+        bigint github_repo_id UK
+        text full_name "owner/name"
+        text default_branch
+        bigint installation_id "GitHub App installation"
+        text indexed_commit_sha "null = not indexed"
+        text index_status "none | indexing | ready | failed"
+        timestamptz indexed_at
+    }
+    REVIEWS {
+        bigint id PK
+        bigint repository_id FK
+        int pr_number
+        text pr_title
+        text head_sha
+        text trigger "manual | webhook"
+        bigint triggered_by_user_id FK "null for webhook"
+        text status "pending | running | completed | failed"
+        text error
+        int tokens_used
+        bigint github_review_id "set after posting"
+        timestamptz created_at
+        timestamptz completed_at
+    }
+    FINDINGS {
+        bigint id PK
+        bigint review_id FK
+        text agent "security | correctness | testing"
+        text file_path
+        int line
+        text severity "high | medium | low"
+        text title
+        text explanation
+        text suggested_fix
+    }
+    CODE_CHUNKS {
+        bigint id PK
+        bigint repository_id FK
+        text file_path
+        text symbol_name "e.g. get_user"
+        text symbol_type "function | class | method"
+        text language "python | javascript | typescript"
+        int start_line
+        int end_line
+        text content
+        vector embedding "pgvector"
+        tsvector content_tsv "generated, for full-text"
+    }
+```
+
+## 2. Tables
+Each table is created in the build step that first needs it. Nothing is built ahead of time.
+
+### `users` (Step 2)
+One row per person who signed in with GitHub. `github_user_id` is unique, so signing in again updates the same row.
+
+### `sessions` (Step 2)
+Dashboard login sessions. The browser cookie holds only the random session `id`. The user's GitHub access token stays
+**on the server** and is never sent to the frontend. We use this token to list the repos and PRs the user can see.
+A session is deleted on logout or when it expires.
+
+### `repositories` (Step 3)
+Repos that CodeSense has reviewed. We store a repo the first time it is reviewed. We don't mirror the user's whole repo list, because that is read live from GitHub.
+- `installation_id` tells us which GitHub App installation token to use for this repo.
+- `indexed_commit_sha` + `index_status` drive re-indexing: if the default branch's SHA ≠ `indexed_commit_sha`, re-index (Step 4).
+
+### `reviews` (Step 3)
+One row per review run. The dashboard polls this row for progress.
+- `status` lifecycle: `pending` → `running` → `completed` | `failed` (with `error`).
+- `tokens_used` lets us check the ~25K–45K token target from the PRD.
+- **Unique `(repository_id, pr_number, head_sha)`:** the same commit isn't reviewed twice. This protects against duplicate
+  webhook deliveries and double clicks. A new push gives a new `head_sha`, so it gets a new review.
+- `github_review_id` is filled once the findings are posted to the PR (Step 6).
+
+### `findings` (Step 3)
+One row per issue found. The fields match the Pydantic `Finding` model that every agent returns. `agent` records which
+specialist found it. In Step 3 there is a single agent, so it is stored as `correctness`.
+
+### `code_chunks` (Step 4)
+The RAG index. Each row is **one function, class or method** cut out by Tree-sitter, with its location.
+| Column | Used for |
+|---|---|
+| `embedding` | Vector (semantic) search. The dimension is fixed to match the Gemini embedding model set in `.env` |
+| `content_tsv` | Keyword search. It is a generated column using the `simple` config, which doesn't stem English words. That is important for code identifiers |
+| `symbol_name` | **Precise RAG**: exact lookup of a changed function's definition and callers |
+| `file_path`, `start_line`, `end_line` | Citing the exact location in context and findings |
+
+On re-index, a repo's old chunks are deleted and replaced in one transaction.
+
+## 3. Indexes
+| Table | Index | Why |
+|---|---|---|
+| `code_chunks` | **HNSW** on `embedding` (cosine distance) | Fast approximate nearest-neighbour search |
+| `code_chunks` | **GIN** on `content_tsv` | Fast full-text keyword search |
+| `code_chunks` | B-tree on `(repository_id, symbol_name)` | Exact symbol lookup for precise RAG |
+| `reviews` | Unique `(repository_id, pr_number, head_sha)` | Dedupe reviews per commit |
+| `reviews` | B-tree on `(repository_id, pr_number)` | List a PR's reviews on the dashboard |
+| `findings` | B-tree on `review_id` | Load findings for a review |
+
+## 4. What we deliberately don't store
+- **Reviewed source code outside `code_chunks`.** No full-file copies.
+- **Secrets** (Gemini key, App private key, webhook secret) live in `.env`, never in the database.
+- **Installation access tokens.** They expire after about an hour and are cheap to create, so we generate them when needed.
