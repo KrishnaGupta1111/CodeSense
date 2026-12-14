@@ -22,5 +22,16 @@ class Settings(BaseSettings):
 
     database_url: str  # required: e.g. postgresql+asyncpg://USER:PASSWORD@localhost:5435/DBNAME
 
+    # GitHub App "Sign in with GitHub" (OAuth) credentials
+    github_client_id: str
+    github_client_secret: str
+
+    # Where the backend and dashboard run. Used for the OAuth redirect and for sending the user back after login.
+    backend_url: str = "http://localhost:8000"
+    frontend_url: str = "http://localhost:3000"
+
+    # Cookies marked "secure" are only sent over HTTPS. Local dev uses plain http, so this is False here; True in production.
+    cookie_secure: bool = False
+
 
 settings = Settings()

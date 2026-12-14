@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from app.auth import router as auth_router
 from app.db import check_database, engine
 
 
@@ -18,6 +19,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="CodeSense API", lifespan=lifespan)
+app.include_router(auth_router)
 
 
 @app.get("/health")

@@ -157,6 +157,9 @@ MCP server, BYOK, deployment, CI, demo video.
 - Only Postgres runs in Docker; backend runs locally with uvicorn --reload: fast edit-reload loop. Host port 5435 (5432–5434 are taken by other Postgres instances on this machine).
 - pydantic-settings loads .env into a typed Settings object; a missing required value stops the app at startup. Settings are declared only when a step needs them.
 - Feature branches + PRs (`type/short-description`, Conventional Commits) instead of committing to main: main stays working, and the history reads like real team work.
+- Alembic for migrations (instead of create_all at startup): every schema change is a versioned, reversible script.
+- httpx for GitHub API calls: async, like the rest of the backend (requests would block the event loop).
+- Session lifetime = GitHub user-token lifetime (8h), no refresh-token logic yet: simplest; user signs in again after 8h.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -165,4 +168,6 @@ MCP server, BYOK, deployment, CI, demo video.
   GitHub App `codesense-krishna-dev` registered (client secret + private key are under the App's **Credentials** tab in GitHub's UI),
   installed on test repo `codesense-playground`. All GitHub/DB values are in `.env`; key at `C:/CodeSense/github-app.pem` (gitignored).
   Gemini keys in `.env` still empty (needed in Step 3).
-  **Next: Step 2 (Dashboard): waiting for approval.**
+- Step 2 in progress on branch `feat/github-oauth-login`. Part A (backend login) written: models.py (users, sessions),
+  Alembic + migration 0001, github.py (httpx), auth.py (/auth/login, /auth/callback, /auth/logout, /me). **Pending:** user tests Part A.
+  Part B next: Next.js frontend (login page + "Hi, user"), CORS. Then branch `feat/repo-and-pr-listing`.

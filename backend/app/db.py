@@ -5,9 +5,10 @@ The *engine* manages a pool of reusable connections to Postgres.
 FastAPI can serve other requests.
 """
 import logging
+from collections.abc import AsyncIterator
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.config import settings
 
@@ -18,6 +19,16 @@ engine = create_async_engine(
     pool_pre_ping=True,             # test a pooled connection before using it
     connect_args={"timeout": 5},    # fail fast (seconds) if the database is down
 )
+
+# A factory for database sessions: one short "conversation" with the database per request.
+# expire_on_commit=False lets us keep using loaded objects after commit().
+SessionLocal = async_sessionmaker(engine, expire_on_commit=False)
+
+
+async def get_db() -> AsyncIterator[AsyncSession]:
+    """FastAPI dependency: opens a database session for one request and closes it afterwards."""
+    async with SessionLocal() as db:
+        yield db
 
 
 async def check_database() -> bool:
