@@ -34,6 +34,7 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-26 | Alembic for database migrations | Data |
 | D-27 | httpx for GitHub API calls | Stack |
 | D-28 | 8-hour sessions, no token refresh yet | Security |
+| D-29 | Browser calls the API directly (CORS), no Next.js proxy | Infra |
 
 ---
 
@@ -246,6 +247,15 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Why:** simplest correct behaviour. It's also safer, because expired tokens just stop working.
 - **Gave up:** users must sign in again every 8 hours. Refresh logic can be added later.
   In the prototype, tokens are also stored in plain text in `sessions`. Encrypting them is a later hardening item.
+
+### D-29 · Browser calls the API directly (CORS), no Next.js proxy
+- **Chose:** dashboard components `fetch()` the FastAPI backend directly with `credentials: "include"`. The backend allows
+  only the dashboard's origin through CORS.
+- **Over:** routing calls through Next.js (route handlers or rewrites) as a "backend-for-frontend", or server-side fetching in Next.js.
+- **Why:** one backend owns all logic. On `localhost`, ports 3000 and 8000 count as the same *site*, so the `SameSite=Lax`
+  session cookie is sent. It's the least code.
+- **Gave up:** in production, the dashboard and API must share a site (e.g. `app.example.com` + `api.example.com`), or we'd add a proxy.
+  Pages also fetch data after load, so there's a brief "Loading…", instead of the page arriving already filled in from the server.
 
 ---
 

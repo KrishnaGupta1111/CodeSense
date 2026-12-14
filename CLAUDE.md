@@ -88,6 +88,14 @@ Each agent returns **structured output (Pydantic)**: a list of findings, each wi
 - Never execute code from the reviewed repository.
 - Reply to webhooks quickly; do the review in the background.
 
+## Code style (the repo is read by recruiters)
+- Write plain, simple, readable Python/FastAPI and TypeScript. Prefer the obvious version over clever tricks
+  (e.g. select → if None → create, not dialect-specific upserts). Keep industry practices (Alembic, typed models, etc.).
+- Comments: few, short, lowercase, written like a developer's own notes. Only explain *why* something non-obvious is done.
+  No long docstrings, no tutorial-style explanations, no references like "see docs §4" in code. Teaching goes in chat, not in code.
+- No new file, folder or tool without saying why it's needed first.
+- Before writing frontend code, check `frontend/node_modules/next/dist/docs/` (Next.js 16 has breaking changes).
+
 ## Git workflow
 - `main` always works. Every change goes on a short-lived branch → Pull Request → merge into `main`.
 - The user runs git commands themselves; Claude suggests the exact commands.
@@ -160,6 +168,7 @@ MCP server, BYOK, deployment, CI, demo video.
 - Alembic for migrations (instead of create_all at startup): every schema change is a versioned, reversible script.
 - httpx for GitHub API calls: async, like the rest of the backend (requests would block the event loop).
 - Session lifetime = GitHub user-token lifetime (8h), no refresh-token logic yet: simplest; user signs in again after 8h.
+- Dashboard calls the API directly from the browser (CORS for the dashboard origin + credentials) instead of proxying through Next.js: one backend, simple, and the cookie is same-site on localhost.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -169,5 +178,9 @@ MCP server, BYOK, deployment, CI, demo video.
   installed on test repo `codesense-playground`. All GitHub/DB values are in `.env`; key at `C:/CodeSense/github-app.pem` (gitignored).
   Gemini keys in `.env` still empty (needed in Step 3).
 - Step 2 in progress on branch `feat/github-oauth-login`. Part A (backend login) written: models.py (users, sessions),
-  Alembic + migration 0001, github.py (httpx), auth.py (/auth/login, /auth/callback, /auth/logout, /me). **Pending:** user tests Part A.
-  Part B next: Next.js frontend (login page + "Hi, user"), CORS. Then branch `feat/repo-and-pr-listing`.
+  Alembic + migration 0001, github.py (httpx), auth.py (/auth/login, /auth/callback, /auth/logout, /me). Tested ✅, committed.
+  Part B written: Next.js 16.5 app in `frontend/` (create-next-app: TS, Tailwind, App Router, src/), `components/auth-panel.tsx`
+  (client component: /me → sign in button or avatar + "Hi" + sign out), `lib/api.ts`, CORS in backend. Lint + build pass.
+  Part B tested ✅. Then all code simplified (plain style, short comments, no upsert/relationship tricks, frontend/README.md removed);
+  re-verified: alembic check clean, 16/16 automated login-flow checks pass, frontend lint + types OK.
+  **Pending:** user re-tests sign-in in the browser, commits, pushes branch + PR. Next branch: `feat/repo-and-pr-listing`.
