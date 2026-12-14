@@ -1,7 +1,3 @@
-"""Alembic runtime: connects to our database and runs migration scripts.
-
-Uses the same async engine settings as the app, so the DATABASE_URL comes from .env.
-"""
 import asyncio
 from logging.config import fileConfig
 
@@ -15,12 +11,11 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Lets `alembic revision --autogenerate` compare our models with the real database.
+# lets "alembic revision --autogenerate" compare our models with the database
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    """`alembic upgrade head --sql`: print the SQL instead of running it."""
     context.configure(
         url=settings.database_url,
         target_metadata=target_metadata,
@@ -40,7 +35,6 @@ def do_run_migrations(connection) -> None:
 async def run_migrations_online() -> None:
     engine = create_async_engine(settings.database_url)
     async with engine.connect() as connection:
-        # Alembic itself is synchronous; run_sync bridges it onto our async connection.
         await connection.run_sync(do_run_migrations)
     await engine.dispose()
 
