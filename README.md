@@ -29,11 +29,27 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
+Then, the first time and after pulling new migrations, create or upgrade the database tables (still in `backend/`):
+```powershell
+alembic upgrade head
+```
+
 Open http://localhost:8000/health to see `{"status":"ok","database":"ok"}`. Interactive API docs are at http://localhost:8000/docs.
+
+```powershell
+# 4. Dashboard (in a second terminal)
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:3000 and click **Sign in with GitHub**. Always use `localhost`, not `127.0.0.1`, because cookies treat them as different sites.
 
 ## Project layout
 ```
-backend/app/     FastAPI app (main.py, config.py, db.py)
+backend/app/     FastAPI app (main.py, config.py, db.py, models.py, auth.py, github.py)
+backend/alembic/ Database migrations
+frontend/        Next.js dashboard (TypeScript + Tailwind)
 db/init/         SQL run once when the database is first created (enables pgvector)
 docs/            Design docs
 docker-compose.yml, .env.example

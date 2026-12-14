@@ -31,6 +31,10 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-23 | SQLAlchemy 2.0 async + asyncpg | Stack |
 | D-24 | Only Postgres in Docker, backend runs locally | Infra |
 | D-25 | pydantic-settings for config | Stack |
+| D-26 | Alembic for database migrations | Data |
+| D-27 | httpx for GitHub API calls | Stack |
+| D-28 | 8-hour sessions, no token refresh yet | Security |
+| D-29 | Browser calls the API directly (CORS), no Next.js proxy | Infra |
 
 ---
 
@@ -220,6 +224,38 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Over:** reading `os.environ` all over the code.
 - **Why:** one place for config, with types checked. A missing required value stops the app at startup with a clear error.
 - **Gave up:** nothing significant. It's one more dependency, but it's part of the Pydantic ecosystem we already use.
+
+## Login (Step 2)
+
+### D-26 · Alembic for database migrations
+- **Chose:** Alembic. Every schema change is a numbered script with `upgrade()` and `downgrade()`.
+- **Over:** `Base.metadata.create_all()` at app startup, or hand-written SQL files.
+- **Why:** version control for the database. Anyone can rebuild the exact schema with `alembic upgrade head`, and changes can be undone.
+  `create_all` can only create missing tables. It can't change existing ones, which we'll need in Steps 3–4.
+- **Gave up:** one more tool, and a migration file for every schema change.
+
+### D-27 · httpx for GitHub API calls
+- **Chose:** `httpx.AsyncClient`.
+- **Over:** `requests`, or a GitHub SDK such as PyGithub.
+- **Why:** it's async, so it doesn't block the server while waiting on GitHub (`requests` would). Plain HTTP calls also keep it clear exactly
+  which GitHub endpoints we use.
+- **Gave up:** we write the small request helpers ourselves.
+
+### D-28 · 8-hour sessions, no token refresh yet
+- **Chose:** a session lasts as long as GitHub's user token (8 hours). After that, the user clicks "Sign in" again.
+- **Over:** silently renewing the token with GitHub's `refresh_token`.
+- **Why:** simplest correct behaviour. It's also safer, because expired tokens just stop working.
+- **Gave up:** users must sign in again every 8 hours. Refresh logic can be added later.
+  In the prototype, tokens are also stored in plain text in `sessions`. Encrypting them is a later hardening item.
+
+### D-29 · Browser calls the API directly (CORS), no Next.js proxy
+- **Chose:** dashboard components `fetch()` the FastAPI backend directly with `credentials: "include"`. The backend allows
+  only the dashboard's origin through CORS.
+- **Over:** routing calls through Next.js (route handlers or rewrites) as a "backend-for-frontend", or server-side fetching in Next.js.
+- **Why:** one backend owns all logic. On `localhost`, ports 3000 and 8000 count as the same *site*, so the `SameSite=Lax`
+  session cookie is sent. It's the least code.
+- **Gave up:** in production, the dashboard and API must share a site (e.g. `app.example.com` + `api.example.com`), or we'd add a proxy.
+  Pages also fetch data after load, so there's a brief "Loading…", instead of the page arriving already filled in from the server.
 
 ---
 

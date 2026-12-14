@@ -88,6 +88,32 @@ Each agent returns **structured output (Pydantic)**: a list of findings, each wi
 - Never execute code from the reviewed repository.
 - Reply to webhooks quickly; do the review in the background.
 
+## Code style (the repo is read by recruiters)
+- Write plain, simple, readable Python/FastAPI and TypeScript. Prefer the obvious version over clever tricks
+  (e.g. select → if None → create, not dialect-specific upserts). Keep industry practices (Alembic, typed models, etc.).
+- Comments: few, short, lowercase, written like a developer's own notes. Only explain *why* something non-obvious is done.
+  No long docstrings, no tutorial-style explanations, no references like "see docs §4" in code. Teaching goes in chat, not in code.
+- No new file, folder or tool without saying why it's needed first.
+- Before writing frontend code, check `frontend/node_modules/next/dist/docs/` (Next.js 16 has breaking changes).
+
+## Git workflow
+- `main` always works. Every change goes on a short-lived branch → Pull Request → merge into `main`.
+- The user runs git commands themselves; Claude suggests the exact commands.
+- Small CLAUDE.md/docs-only changes are not pushed on their own: they ride along in the next feature branch as a separate `docs:` commit.
+- **Branch names:** `type/short-description`, lowercase, hyphens. Types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`.
+  One feature per branch (bigger steps are split into 2–3 PRs). Never use "step-N" in branch names, commit messages or PR titles.
+- **Commit messages (Conventional Commits):** `type: what changed`, present tense, imperative
+  (e.g. `feat: add GitHub sign-in with server-side sessions`). No "Step 2 done" or "updated files".
+- Planned branches:
+  | Step | Branches (one PR each, in order) |
+  |---|---|
+  | 2 | `feat/github-oauth-login` → `feat/repo-and-pr-listing` |
+  | 3 | `feat/diff-fetching-and-filtering` → `feat/single-agent-review` |
+  | 4 | `feat/treesitter-code-indexing` → `feat/hybrid-search-rrf` |
+  | 5 | `feat/langgraph-review-workflow` → `feat/agentic-codebase-search` |
+  | 6 | `feat/post-inline-review-comments` |
+  | 7 | `feat/pr-webhook-auto-review` |
+
 ## Prototype build steps
 0. **Design docs (before any code):** create lightweight docs in `docs/` (a few pages each, diagrams in Mermaid):
    `PRD.md` (problem, users, goals, prototype features, out of scope, success criteria),
@@ -138,6 +164,11 @@ MCP server, BYOK, deployment, CI, demo video.
 - SQLAlchemy 2.0 async + asyncpg: async fits FastAPI; pgvector has SQLAlchemy support; Alembic plugs in when tables arrive.
 - Only Postgres runs in Docker; backend runs locally with uvicorn --reload: fast edit-reload loop. Host port 5435 (5432–5434 are taken by other Postgres instances on this machine).
 - pydantic-settings loads .env into a typed Settings object; a missing required value stops the app at startup. Settings are declared only when a step needs them.
+- Feature branches + PRs (`type/short-description`, Conventional Commits) instead of committing to main: main stays working, and the history reads like real team work.
+- Alembic for migrations (instead of create_all at startup): every schema change is a versioned, reversible script.
+- httpx for GitHub API calls: async, like the rest of the backend (requests would block the event loop).
+- Session lifetime = GitHub user-token lifetime (8h), no refresh-token logic yet: simplest; user signs in again after 8h.
+- Dashboard calls the API directly from the browser (CORS for the dashboard origin + credentials) instead of proxying through Next.js: one backend, simple, and the cookie is same-site on localhost.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -146,4 +177,10 @@ MCP server, BYOK, deployment, CI, demo video.
   GitHub App `codesense-krishna-dev` registered (client secret + private key are under the App's **Credentials** tab in GitHub's UI),
   installed on test repo `codesense-playground`. All GitHub/DB values are in `.env`; key at `C:/CodeSense/github-app.pem` (gitignored).
   Gemini keys in `.env` still empty (needed in Step 3).
-  **Next: Step 2 (Dashboard): waiting for approval.**
+- Step 2 in progress on branch `feat/github-oauth-login`. Part A (backend login) written: models.py (users, sessions),
+  Alembic + migration 0001, github.py (httpx), auth.py (/auth/login, /auth/callback, /auth/logout, /me). Tested ✅, committed.
+  Part B written: Next.js 16.5 app in `frontend/` (create-next-app: TS, Tailwind, App Router, src/), `components/auth-panel.tsx`
+  (client component: /me → sign in button or avatar + "Hi" + sign out), `lib/api.ts`, CORS in backend. Lint + build pass.
+  Part B tested ✅. Then all code simplified (plain style, short comments, no upsert/relationship tricks, frontend/README.md removed);
+  re-verified: alembic check clean, 16/16 automated login-flow checks pass, frontend lint + types OK.
+  **Pending:** user re-tests sign-in in the browser, commits, pushes branch + PR. Next branch: `feat/repo-and-pr-listing`.
