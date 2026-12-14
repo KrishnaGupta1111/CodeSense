@@ -88,6 +88,24 @@ Each agent returns **structured output (Pydantic)**: a list of findings, each wi
 - Never execute code from the reviewed repository.
 - Reply to webhooks quickly; do the review in the background.
 
+## Git workflow
+- `main` always works. Every change goes on a short-lived branch → Pull Request → merge into `main`.
+- The user runs git commands themselves; Claude suggests the exact commands.
+- Small CLAUDE.md/docs-only changes are not pushed on their own: they ride along in the next feature branch as a separate `docs:` commit.
+- **Branch names:** `type/short-description`, lowercase, hyphens. Types: `feat`, `fix`, `docs`, `chore`, `refactor`, `test`.
+  One feature per branch (bigger steps are split into 2–3 PRs). Never use "step-N" in branch names, commit messages or PR titles.
+- **Commit messages (Conventional Commits):** `type: what changed`, present tense, imperative
+  (e.g. `feat: add GitHub sign-in with server-side sessions`). No "Step 2 done" or "updated files".
+- Planned branches:
+  | Step | Branches (one PR each, in order) |
+  |---|---|
+  | 2 | `feat/github-oauth-login` → `feat/repo-and-pr-listing` |
+  | 3 | `feat/diff-fetching-and-filtering` → `feat/single-agent-review` |
+  | 4 | `feat/treesitter-code-indexing` → `feat/hybrid-search-rrf` |
+  | 5 | `feat/langgraph-review-workflow` → `feat/agentic-codebase-search` |
+  | 6 | `feat/post-inline-review-comments` |
+  | 7 | `feat/pr-webhook-auto-review` |
+
 ## Prototype build steps
 0. **Design docs (before any code):** create lightweight docs in `docs/` (a few pages each, diagrams in Mermaid):
    `PRD.md` (problem, users, goals, prototype features, out of scope, success criteria),
@@ -138,6 +156,7 @@ MCP server, BYOK, deployment, CI, demo video.
 - SQLAlchemy 2.0 async + asyncpg: async fits FastAPI; pgvector has SQLAlchemy support; Alembic plugs in when tables arrive.
 - Only Postgres runs in Docker; backend runs locally with uvicorn --reload: fast edit-reload loop. Host port 5435 (5432–5434 are taken by other Postgres instances on this machine).
 - pydantic-settings loads .env into a typed Settings object; a missing required value stops the app at startup. Settings are declared only when a step needs them.
+- Feature branches + PRs (`type/short-description`, Conventional Commits) instead of committing to main: main stays working, and the history reads like real team work.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
