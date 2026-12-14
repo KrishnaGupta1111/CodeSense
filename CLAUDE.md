@@ -141,6 +141,9 @@ MCP server, BYOK, deployment, CI, demo video.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
-- Step 1 (Setup) code written: backend/app (main.py with /health, config.py, db.py), docker-compose.yml (pgvector, port 5435),
-  db/init (CREATE EXTENSION vector), .env.example, .gitignore, README. **Pending:** user runs/verifies it and registers the GitHub App.
-  **Next after that: Step 2 (Dashboard).**
+- Step 1 (Setup) done and verified: backend/app (main.py with /health, config.py, db.py), docker-compose.yml (pgvector, port 5435),
+  db/init (CREATE EXTENSION vector), .env.example, .gitignore, README. /health returns ok, and 503 when the DB is stopped.
+  GitHub App `codesense-krishna-dev` registered (client secret + private key are under the App's **Credentials** tab in GitHub's UI),
+  installed on test repo `codesense-playground`. All GitHub/DB values are in `.env`; key at `C:/CodeSense/github-app.pem` (gitignored).
+  Gemini keys in `.env` still empty (needed in Step 3).
+  **Next: Step 2 (Dashboard): waiting for approval.**
