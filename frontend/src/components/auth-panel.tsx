@@ -3,6 +3,7 @@
 import Image from "next/image";
 import { useEffect, useState } from "react";
 
+import { RepoList } from "@/components/repo-list";
 import { API_URL, type User } from "@/lib/api";
 
 type AuthState =
@@ -56,19 +57,22 @@ export function AuthPanel() {
 
   const { user } = state;
   return (
-    <div className="flex flex-col items-center gap-4">
-      {user.avatar_url && (
-        <Image src={user.avatar_url} alt={user.login} width={80} height={80} className="rounded-full" />
-      )}
-      <p className="text-xl">
-        Hi, <span className="font-semibold">{user.login}</span> 👋
-      </p>
-      <button
-        onClick={signOut}
-        className="rounded-full border border-zinc-300 px-5 py-2 text-sm transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-      >
-        Sign out
-      </button>
+    <div className="flex w-full flex-col items-center gap-8">
+      <div className="flex flex-col items-center gap-4">
+        {user.avatar_url && (
+          <Image src={user.avatar_url} alt={user.login} width={80} height={80} className="rounded-full" />
+        )}
+        <p className="text-xl">
+          Hi, <span className="font-semibold">{user.login}</span> 👋
+        </p>
+        <button
+          onClick={signOut}
+          className="rounded-full border border-zinc-300 px-5 py-2 text-sm transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
+        >
+          Sign out
+        </button>
+      </div>
+      <RepoList />
     </div>
   );
 }

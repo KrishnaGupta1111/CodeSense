@@ -183,4 +183,9 @@ MCP server, BYOK, deployment, CI, demo video.
   (client component: /me → sign in button or avatar + "Hi" + sign out), `lib/api.ts`, CORS in backend. Lint + build pass.
   Part B tested ✅. Then all code simplified (plain style, short comments, no upsert/relationship tricks, frontend/README.md removed);
   re-verified: alembic check clean, 16/16 automated login-flow checks pass, frontend lint + types OK.
-  **Pending:** user re-tests sign-in in the browser, commits, pushes branch + PR. Next branch: `feat/repo-and-pr-listing`.
+  Merged to main as PR #1.
+- Branch `feat/repo-and-pr-listing` written: github.py (list_user_repos via /user/installations, list_open_pulls),
+  repos.py (GET /repos, GET /repos/{owner}/{repo}/pulls, GitHub errors → 401/404/502), frontend repo-list.tsx on the home page,
+  pull-list.tsx + app/repos/[owner]/[repo]/page.tsx (useParams inside Suspense, required by cacheComponents).
+  Uses only the user's token; installation tokens (.pem) come in Step 3. Verified: 7/7 repo checks + 16/16 login checks, lint + build OK.
+  **Pending:** user tests in browser, commits, PR. After merge, Step 2 is done → Step 3.
