@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     github_client_id: str
     github_client_secret: str
 
+    # used by the app itself (bot) to read code, see github.py
+    github_app_id: str
+    github_private_key_path: str
+
     backend_url: str = "http://localhost:8000"
     frontend_url: str = "http://localhost:3000"
 
