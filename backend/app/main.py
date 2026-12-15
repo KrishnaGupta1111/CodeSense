@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 from app.auth import router as auth_router
 from app.config import settings
 from app.db import check_database, engine
+from app.repos import router as repos_router
 
 
 @asynccontextmanager
@@ -29,6 +30,7 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(repos_router)
 
 
 @app.get("/health")

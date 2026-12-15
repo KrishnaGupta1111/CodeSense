@@ -45,3 +45,33 @@ async def get_github_user(token: str) -> dict:
         res = await client.get(f"{API_URL}/user", headers=github_headers(token))
     res.raise_for_status()
     return res.json()
+
+
+async def list_user_repos(token: str) -> list[dict]:
+    # with a user token, github only returns repos where our app is installed AND the user has access
+    repos = []
+    async with httpx.AsyncClient(timeout=10) as client:
+        res = await client.get(f"{API_URL}/user/installations", headers=github_headers(token))
+        res.raise_for_status()
+
+        for installation in res.json()["installations"]:
+            res = await client.get(
+                f"{API_URL}/user/installations/{installation['id']}/repositories",
+                headers=github_headers(token),
+                params={"per_page": 100},  # enough for now, no paging yet
+            )
+            res.raise_for_status()
+            for repo in res.json()["repositories"]:
+                repos.append({**repo, "installation_id": installation["id"]})
+    return repos
+
+
+async def list_open_pulls(token: str, owner: str, repo: str) -> list[dict]:
+    async with httpx.AsyncClient(timeout=10) as client:
+        res = await client.get(
+            f"{API_URL}/repos/{owner}/{repo}/pulls",
+            headers=github_headers(token),
+            params={"state": "open", "per_page": 50},
+        )
+    res.raise_for_status()
+    return res.json()
