@@ -80,14 +80,16 @@ Repos the user can access **and** where the CodeSense App is installed. This is 
 ```
 
 ### `GET /repos/{owner}/{repo}/pulls` 🔒
-Open PRs, each with the status of its latest CodeSense review (if any).
+Open PRs (up to 50), read with the user's own token. If GitHub returns 403 or 404, we return `404`. If the user's GitHub token
+expired, we return `401`. If GitHub can't be reached, we return `502`.
 ```json
 [
   { "number": 42, "title": "Add user search", "author": "octocat",
     "head_sha": "a1b2c3d", "updated_at": "2026-12-13T10:00:00Z",
-    "latest_review": { "id": 7, "status": "completed", "head_sha": "a1b2c3d" } }
+    "url": "https://github.com/octocat/shop-api/pull/42" }
 ]
 ```
+From Step 3, each PR also gets `latest_review` (`id`, `status`, `head_sha`) once reviews exist.
 
 ## 6. Reviews (Step 3)
 ### `POST /repos/{owner}/{repo}/pulls/{number}/reviews` 🔒
