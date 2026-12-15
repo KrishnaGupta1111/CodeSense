@@ -1,4 +1,8 @@
+import time
+from pathlib import Path
+
 import httpx
+import jwt
 
 from app.config import settings
 
@@ -72,6 +76,51 @@ async def list_open_pulls(token: str, owner: str, repo: str) -> list[dict]:
             f"{API_URL}/repos/{owner}/{repo}/pulls",
             headers=github_headers(token),
             params={"state": "open", "per_page": 50},
+        )
+    res.raise_for_status()
+    return res.json()
+
+
+# --- calls made as the app itself (the bot), not as a user ---
+
+
+def create_app_jwt() -> str:
+    # short-lived token signed with the app's private key, proves to github that we are the app
+    now = int(time.time())
+    payload = {
+        "iat": now - 60,  # a minute in the past in case our clock is a bit ahead of github's
+        "exp": now + 9 * 60,  # github allows max 10 minutes
+        "iss": settings.github_app_id,
+    }
+    private_key = Path(settings.github_private_key_path).read_text()
+    return jwt.encode(payload, private_key, algorithm="RS256")
+
+
+async def get_repo_installation_id(owner: str, repo: str) -> int:
+    async with httpx.AsyncClient(timeout=10) as client:
+        res = await client.get(f"{API_URL}/repos/{owner}/{repo}/installation", headers=github_headers(create_app_jwt()))
+    res.raise_for_status()
+    return res.json()["id"]
+
+
+async def get_installation_token(installation_id: int) -> str:
+    # this token lets the bot read the repos it's installed on, valid for 1 hour
+    async with httpx.AsyncClient(timeout=10) as client:
+        res = await client.post(
+            f"{API_URL}/app/installations/{installation_id}/access_tokens",
+            headers=github_headers(create_app_jwt()),
+        )
+    res.raise_for_status()
+    return res.json()["token"]
+
+
+async def list_pull_files(token: str, owner: str, repo: str, number: int) -> list[dict]:
+    # each file has filename, status (added/modified/removed/renamed) and patch (the diff text)
+    async with httpx.AsyncClient(timeout=10) as client:
+        res = await client.get(
+            f"{API_URL}/repos/{owner}/{repo}/pulls/{number}/files",
+            headers=github_headers(token),
+            params={"per_page": 100},  # first 100 files is plenty for a prototype
         )
     res.raise_for_status()
     return res.json()
