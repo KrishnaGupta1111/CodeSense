@@ -81,6 +81,20 @@ async def list_open_pulls(token: str, owner: str, repo: str) -> list[dict]:
     return res.json()
 
 
+async def get_repo(token: str, owner: str, repo: str) -> dict:
+    async with httpx.AsyncClient(timeout=10) as client:
+        res = await client.get(f"{API_URL}/repos/{owner}/{repo}", headers=github_headers(token))
+    res.raise_for_status()
+    return res.json()
+
+
+async def get_pull(token: str, owner: str, repo: str, number: int) -> dict:
+    async with httpx.AsyncClient(timeout=10) as client:
+        res = await client.get(f"{API_URL}/repos/{owner}/{repo}/pulls/{number}", headers=github_headers(token))
+    res.raise_for_status()
+    return res.json()
+
+
 # --- calls made as the app itself (the bot), not as a user ---
 
 

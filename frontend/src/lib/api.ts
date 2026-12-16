@@ -14,6 +14,8 @@ export type Repo = {
   installation_id: number;
 };
 
+export type ReviewStatus = "pending" | "running" | "completed" | "failed";
+
 export type PullRequest = {
   number: number;
   title: string;
@@ -21,4 +23,32 @@ export type PullRequest = {
   head_sha: string;
   updated_at: string;
   url: string;
+  latest_review: { id: number; status: ReviewStatus; head_sha: string } | null;
+};
+
+export type Severity = "high" | "medium" | "low";
+
+export type Finding = {
+  agent: string;
+  file_path: string;
+  line: number;
+  severity: Severity;
+  title: string;
+  explanation: string;
+  suggested_fix: string;
+};
+
+export type Review = {
+  id: number;
+  repo: string;
+  pr_number: number;
+  pr_title: string;
+  head_sha: string;
+  trigger: string;
+  status: ReviewStatus;
+  error: string | null;
+  tokens_used: number | null;
+  created_at: string;
+  completed_at: string | null;
+  findings: Finding[];
 };

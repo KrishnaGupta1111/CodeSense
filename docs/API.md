@@ -24,7 +24,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows and [DATABASE.md](DATABASE.
 | GET | `/repos` | 🔒 | Repos the user can access where the App is installed | 2 |
 | GET | `/repos/{owner}/{repo}/pulls` | 🔒 | Open PRs of a repo | 2 |
 | POST | `/repos/{owner}/{repo}/pulls/{number}/reviews` | 🔒 | Start a review | 3 |
-| GET | `/repos/{owner}/{repo}/pulls/{number}/reviews` | 🔒 | Review history for a PR | 3 |
+| GET | `/repos/{owner}/{repo}/pulls/{number}/reviews` | 🔒 | Review history for a PR | later |
 | GET | `/reviews/{review_id}` | 🔒 | Review status + findings (polled) | 3 |
 | POST | `/webhooks/github` | HMAC | GitHub webhook receiver | 7 |
 
@@ -89,19 +89,21 @@ expired, we return `401`. If GitHub can't be reached, we return `502`.
     "url": "https://github.com/octocat/shop-api/pull/42" }
 ]
 ```
-From Step 3, each PR also gets `latest_review` (`id`, `status`, `head_sha`) once reviews exist.
+From Step 3, each PR also has `latest_review`: `{ "id", "status", "head_sha" }` of its newest review, or `null`.
 
 ## 6. Reviews (Step 3)
 ### `POST /repos/{owner}/{repo}/pulls/{number}/reviews` 🔒
 Starts a review of the PR's **current head commit** in a background task.
 - `202 Accepted`: new review created.
 - `200 OK`: a review for this exact `head_sha` already exists. It is returned instead of starting a duplicate (see the unique constraint in DATABASE.md).
+- If that earlier review `failed` (e.g. Gemini rate limit), it is run again and `202` is returned with the same `id`.
 ```json
 { "id": 7, "status": "pending", "head_sha": "a1b2c3d" }
 ```
 
-### `GET /repos/{owner}/{repo}/pulls/{number}/reviews` 🔒
+### `GET /repos/{owner}/{repo}/pulls/{number}/reviews` 🔒 (later)
 Review history for the PR, newest first. Returns `id`, `status`, `head_sha`, `trigger`, `created_at` and `completed_at`, without findings.
+Not built yet: the dashboard only needs each PR's `latest_review`, which `GET /repos/{owner}/{repo}/pulls` already returns.
 
 ### `GET /reviews/{review_id}` 🔒
 The dashboard **polls** this every few seconds until `status` is `completed` or `failed`.
@@ -110,6 +112,7 @@ The dashboard **polls** this every few seconds until `status` is `completed` or 
   "id": 7,
   "repo": "octocat/shop-api",
   "pr_number": 42,
+  "pr_title": "Add user search",
   "head_sha": "a1b2c3d",
   "trigger": "manual",
   "status": "completed",
@@ -131,6 +134,7 @@ The dashboard **polls** this every few seconds until `status` is `completed` or 
 }
 ```
 `findings` is empty until the review is `completed`. They are sorted by severity (high → low).
+When `status` is `failed`, `error` holds a short message for the dashboard (the full error is only in the server log).
 
 ## 7. Webhook (Step 7)
 ### `POST /webhooks/github`

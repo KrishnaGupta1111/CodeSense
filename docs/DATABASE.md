@@ -93,6 +93,7 @@ A session is deleted on logout or when it expires.
 Repos that CodeSense has reviewed. We store a repo the first time it is reviewed. We don't mirror the user's whole repo list, because that is read live from GitHub.
 - `installation_id` tells us which GitHub App installation token to use for this repo.
 - `indexed_commit_sha` + `index_status` drive re-indexing: if the default branch's SHA ≠ `indexed_commit_sha`, re-index (Step 4).
+  These three `indexed_*`/`index_status` columns are added by a Step 4 migration, when indexing is built.
 
 ### `reviews` (Step 3)
 One row per review run. The dashboard polls this row for progress.
@@ -100,7 +101,7 @@ One row per review run. The dashboard polls this row for progress.
 - `tokens_used` lets us check the ~25K–45K token target from the PRD.
 - **Unique `(repository_id, pr_number, head_sha)`:** the same commit isn't reviewed twice. This protects against duplicate
   webhook deliveries and double clicks. A new push gives a new `head_sha`, so it gets a new review.
-- `github_review_id` is filled once the findings are posted to the PR (Step 6).
+- `github_review_id` is filled once the findings are posted to the PR. The column is added in Step 6.
 
 ### `findings` (Step 3)
 One row per issue found. The fields match the Pydantic `Finding` model that every agent returns. `agent` records which
@@ -124,7 +125,7 @@ On re-index, a repo's old chunks are deleted and replaced in one transaction.
 | `code_chunks` | **GIN** on `content_tsv` | Fast full-text keyword search |
 | `code_chunks` | B-tree on `(repository_id, symbol_name)` | Exact symbol lookup for precise RAG |
 | `reviews` | Unique `(repository_id, pr_number, head_sha)` | Dedupe reviews per commit |
-| `reviews` | B-tree on `(repository_id, pr_number)` | List a PR's reviews on the dashboard |
+| `reviews` | (none extra) for `(repository_id, pr_number)` | The unique index above starts with these two columns, so it already serves "a PR's reviews" |
 | `findings` | B-tree on `review_id` | Load findings for a review |
 
 ## 4. What we deliberately don't store
