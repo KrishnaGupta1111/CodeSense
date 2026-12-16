@@ -8,10 +8,13 @@ from app.auth import router as auth_router
 from app.config import settings
 from app.db import check_database, engine
 from app.repos import router as repos_router
+from app.reviews import fail_unfinished_reviews
+from app.reviews import router as reviews_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await fail_unfinished_reviews()
     yield
     # close db connections on shutdown
     await engine.dispose()
@@ -31,6 +34,7 @@ app.add_middleware(
 
 app.include_router(auth_router)
 app.include_router(repos_router)
+app.include_router(reviews_router)
 
 
 @app.get("/health")

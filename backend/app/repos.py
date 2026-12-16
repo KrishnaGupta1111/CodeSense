@@ -1,9 +1,12 @@
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_session
+from app.db import get_db
 from app.github import list_open_pulls, list_user_repos
-from app.models import UserSession
+from app.models import Repository, Review, UserSession
 
 router = APIRouter(tags=["repos"])
 
@@ -39,11 +42,33 @@ async def get_repos(session: UserSession = Depends(get_current_session)):
 
 
 @router.get("/repos/{owner}/{repo}/pulls")
-async def get_pulls(owner: str, repo: str, session: UserSession = Depends(get_current_session)):
+async def get_pulls(
+    owner: str,
+    repo: str,
+    session: UserSession = Depends(get_current_session),
+    db: AsyncSession = Depends(get_db),
+):
     try:
         pulls = await list_open_pulls(session.github_access_token, owner, repo)
     except httpx.HTTPError as e:
         raise github_error(e)
+
+    # newest review of each pr, so the dashboard can show its status
+    latest_reviews = {}
+    if pulls:
+        reviews = await db.scalars(
+            select(Review)
+            .join(Repository)
+            .where(Repository.github_repo_id == pulls[0]["base"]["repo"]["id"])
+            .order_by(Review.id.desc())
+        )
+        for review in reviews:
+            if review.pr_number not in latest_reviews:
+                latest_reviews[review.pr_number] = {
+                    "id": review.id,
+                    "status": review.status,
+                    "head_sha": review.head_sha,
+                }
 
     return [
         {
@@ -53,6 +78,7 @@ async def get_pulls(owner: str, repo: str, session: UserSession = Depends(get_cu
             "head_sha": pr["head"]["sha"],
             "updated_at": pr["updated_at"],
             "url": pr["html_url"],
+            "latest_review": latest_reviews.get(pr["number"]),
         }
         for pr in pulls
     ]

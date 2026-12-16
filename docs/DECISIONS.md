@@ -1,6 +1,6 @@
 # Decisions — CodeSense
 
-**Last updated:** 2026-12-13
+**Last updated:** 2026-12-16
 Each record answers: **what we chose, over what, why, and what we gave up.**
 The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a record whenever a real decision is made (template at the end).
 
@@ -35,6 +35,12 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-27 | httpx for GitHub API calls | Stack |
 | D-28 | 8-hour sessions, no token refresh yet | Security |
 | D-29 | Browser calls the API directly (CORS), no Next.js proxy | Infra |
+| D-30 | Bot reads code with an installation token | Integration |
+| D-31 | Estimate tokens as characters ÷ 4 | Cost |
+| D-32 | Number diff lines before sending them to the LLM | Agents |
+| D-33 | Free-tier Gemini, Flash Lite for development | Cost |
+| D-34 | Structured output with Gemini's JSON schema mode | Agents |
+| D-35 | Failed reviews can be retried, stuck ones are failed at startup | Infra |
 
 ---
 
@@ -256,6 +262,51 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
   session cookie is sent. It's the least code.
 - **Gave up:** in production, the dashboard and API must share a site (e.g. `app.example.com` + `api.example.com`), or we'd add a proxy.
   Pages also fetch data after load, so there's a brief "Loading…", instead of the page arriving already filled in from the server.
+
+## First review (Step 3)
+
+### D-30 · Bot reads code with an installation token
+- **Chose:** sign a short JWT with the App's private key (PyJWT, RS256), exchange it for a 1-hour installation token, and use that to read PR files.
+- **Over:** reusing the signed-in user's token.
+- **Why:** reviews must also run with nobody signed in (webhooks, Step 7). It's the same identity that will post comments as the bot (Step 6).
+- **Gave up:** a few extra API calls per review. We get a fresh token each time, with no caching yet.
+
+### D-31 · Estimate tokens as characters ÷ 4
+- **Chose:** `len(text) // 4` to enforce the diff budget (20K tokens).
+- **Over:** an exact tokenizer, or Gemini's `countTokens` API.
+- **Why:** a budget only needs to be roughly right. There's no extra dependency and no extra API call.
+- **Gave up:** precision. Code with many symbols can be off by about 20–30%, which the budget's headroom absorbs.
+
+### D-32 · Number diff lines before sending them to the LLM
+- **Chose:** prefix every added and context line with its line number in the new file (`  12 + code`).
+- **Over:** sending the raw diff and letting the model count from the `@@` headers.
+- **Why:** LLMs are bad at counting lines. Findings need exact line numbers for inline PR comments (Step 6).
+- **Gave up:** a few extra tokens per line.
+
+### D-33 · Free-tier Gemini, Flash Lite for development
+- **Chose:** a free-tier API key with `gemini-3.5-flash-lite` while building (15 requests/min, 500/day).
+- **Over:** a paid key, or a stronger free model like Gemini 3.8 Flash (5/min, 20/day).
+- **Why:** development means many test reviews per day. A multi-agent review (Step 5) makes about 4–12 calls, so 20/day would
+  run out fast. The model name lives in `.env`, so switching to a stronger model for demos is a one-line change.
+- **Gave up:** some review quality during development. On the free tier, Google may use prompts to improve its products,
+  so we only review test repos (`codesense-playground`), never private code.
+
+### D-34 · Structured output with Gemini's JSON schema mode
+- **Chose:** `llm.with_structured_output(ReviewResult, include_raw=True)`. LangChain passes our Pydantic schema to Gemini's
+  native JSON schema mode and parses the answer into `Finding` objects. `include_raw` also gives us the token usage.
+- **Over:** asking for JSON in the prompt and parsing the text ourselves, or the older function-calling method.
+- **Why:** Gemini is held to the schema while it writes, so every finding has file, line, severity, title, explanation and fix,
+  and severity can only be high, medium or low. If parsing still fails, the review is marked failed instead of saving bad data.
+- **Gave up:** the schema costs a few prompt tokens, and the model can't add anything outside it.
+
+### D-35 · Failed reviews can be retried, stuck ones are failed at startup
+- **Chose:** starting a review on a commit whose last review failed runs that same review again. On startup, reviews still
+  `pending` or `running` are marked `failed`.
+- **Over:** a job queue with built-in retries (Redis), or treating a failed review as final.
+- **Why:** free-tier rate limits make failures common, and the one-review-per-commit rule (D-19) would otherwise block a second try.
+  Background tasks die with the server (`uvicorn --reload` restarts on every save), so a review still "running" after a restart never finishes.
+- **Gave up:** with several server processes, one restarting would also fail the others' running reviews. Fine for a
+  one-process prototype; a real queue fixes it later.
 
 ---
 

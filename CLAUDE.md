@@ -66,7 +66,7 @@ Each agent returns **structured output (Pydantic)**: a list of findings, each wi
 |---|---|---|
 | Frontend | Next.js + TypeScript + Tailwind | Industry standard; builds on my React knowledge |
 | Backend | FastAPI (Python) | AI ecosystem is Python; async; quick to build |
-| LLM | Gemini (paid key) via `langchain-google-genai` | Key I have; long context. Model name comes from `.env`, never hardcoded |
+| LLM | Gemini (free-tier key) via `langchain-google-genai` | Key I have; long context. Model name comes from `.env`, never hardcoded. Dev model: `gemini-3.5-flash-lite` |
 | Embeddings | Gemini embedding model | Same provider, one key. Model name from `.env` |
 | Orchestration | LangGraph | Shared state, parallel agents, explicit control flow |
 | LLM integration | LangChain (only `langchain-core` + `langchain-google-genai`: model wrapper, `@tool`, structured output) | Thin layer; no chains, AgentExecutor or LangChain retrievers. RAG code is written by us |
@@ -169,6 +169,14 @@ MCP server, BYOK, deployment, CI, demo video.
 - httpx for GitHub API calls: async, like the rest of the backend (requests would block the event loop).
 - Session lifetime = GitHub user-token lifetime (8h), no refresh-token logic yet: simplest; user signs in again after 8h.
 - Dashboard calls the API directly from the browser (CORS for the dashboard origin + credentials) instead of proxying through Next.js: one backend, simple, and the cookie is same-site on localhost.
+- Bot reads code with an installation token (App JWT signed with the .pem via PyJWT → 1h token), not the user's token: works without a signed-in user (webhooks in Step 7).
+- Token estimate = characters / 4 instead of a tokenizer library: good enough for a budget, no extra dependency.
+- Diff lines are prefixed with new-file line numbers before going to the LLM: the model can point at exact lines instead of counting from hunk headers.
+- Free-tier Gemini key with `gemini-3.5-flash-lite` for development (15 RPM / 500 requests per day vs 5 / 20 for 3.8 Flash); switch GEMINI_MODEL to a stronger Flash for demos. Free tier may use prompts to improve Google products, so only review test repos.
+- Structured output via `with_structured_output(..., include_raw=True)` (Gemini's native JSON schema mode): findings always
+  match the Pydantic shape, and we still get token usage. No temperature set: flash-lite models only allow default sampling.
+- A failed review is re-run on the next click (same row, unique per commit stays); reviews still pending/running at startup are
+  marked failed, because background tasks die with the server (`--reload` restarts on every save).
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -188,4 +196,22 @@ MCP server, BYOK, deployment, CI, demo video.
   repos.py (GET /repos, GET /repos/{owner}/{repo}/pulls, GitHub errors → 401/404/502), frontend repo-list.tsx on the home page,
   pull-list.tsx + app/repos/[owner]/[repo]/page.tsx (useParams inside Suspense, required by cacheComponents).
   Uses only the user's token; installation tokens (.pem) come in Step 3. Verified: 7/7 repo checks + 16/16 login checks, lint + build OK.
-  **Pending:** user tests in browser, commits, PR. After merge, Step 2 is done → Step 3.
+  Tested in browser ✅, merged to main as PR #2. **Step 2 done.**
+- Step 3, branch `feat/diff-fetching-and-filtering` written: github.py (create_app_jwt, get_repo_installation_id,
+  get_installation_token, list_pull_files), diff.py (skip lockfiles/binary/minified/generated/deleted, drop delete-only hunks,
+  number lines, 20K-token budget → PreparedDiff), config (github_app_id, github_private_key_path), pyjwt[crypto].
+  Tested with scripts only (option A, no new endpoint): 15/15 offline filter checks, real PR #1 in codesense-playground read with
+  the bot token ✅, login 16/16 + repos 7/7 still pass. Merged to main as PR #3.
+  Gemini key + GEMINI_MODEL=gemini-3.5-flash-lite in .env, verified with one test call (200 OK).
+- Step 3, branch `feat/single-agent-review`. Part A (backend) written: langchain-core + langchain-google-genai, gemini settings,
+  models + migration 0002 (repositories, reviews, findings), reviewer.py (system prompt + Pydantic Finding + structured output),
+  reviews.py (POST start review → BackgroundTasks job, GET /reviews/{id}, retry failed, fail stuck reviews at startup),
+  pulls now include latest_review, github.py get_pull/get_repo. Verified: alembic check clean, 20/20 faked review checks,
+  login 16/16, repos 7/7, diff 15/15, one real Gemini review of a planted-bug file (found SQL injection + divide-by-zero with
+  exact lines, missed the missing permission check; ~790 tokens, ~7s).
+  Part B (frontend) written: pull-list.tsx (Review button → POST → /reviews/{id}; "View review" if this commit already has one),
+  app/reviews/[id]/page.tsx + components/review-view.tsx (polls every 3s while pending/running, findings grouped by severity,
+  file:line links to GitHub at the reviewed commit). Lint + types + build OK.
+  Browser-tested ✅ with planted-bug PR #2 in codesense-playground: SQL injection (line 10, high) + ZeroDivisionError (line 18, medium).
+  First try hit Gemini 503 "high demand" → review failed cleanly; added a "Gemini is busy" message for 5xx/connection/timeout errors.
+  **Pending:** user commits, one PR for Part A + B, merge. Then **Step 3 is done**.

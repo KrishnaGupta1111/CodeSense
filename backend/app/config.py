@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     github_app_id: str
     github_private_key_path: str
 
+    gemini_api_key: str
+    gemini_model: str
+
     backend_url: str = "http://localhost:8000"
     frontend_url: str = "http://localhost:3000"
 
