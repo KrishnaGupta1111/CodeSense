@@ -128,6 +128,21 @@ async def get_installation_token(installation_id: int) -> str:
     return res.json()["token"]
 
 
+async def get_branch_sha(token: str, owner: str, repo: str, branch: str) -> str:
+    async with httpx.AsyncClient(timeout=10) as client:
+        res = await client.get(f"{API_URL}/repos/{owner}/{repo}/branches/{branch}", headers=github_headers(token))
+    res.raise_for_status()
+    return res.json()["commit"]["sha"]
+
+
+async def download_repo_archive(token: str, owner: str, repo: str, sha: str) -> bytes:
+    # the whole repo at one commit as a .tar.gz, one request instead of one per file
+    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+        res = await client.get(f"{API_URL}/repos/{owner}/{repo}/tarball/{sha}", headers=github_headers(token))
+    res.raise_for_status()
+    return res.content
+
+
 async def list_pull_files(token: str, owner: str, repo: str, number: int) -> list[dict]:
     # each file has filename, status (added/modified/removed/renamed) and patch (the diff text)
     async with httpx.AsyncClient(timeout=10) as client:

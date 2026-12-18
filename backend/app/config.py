@@ -20,6 +20,8 @@ class Settings(BaseSettings):
 
     gemini_api_key: str
     gemini_model: str
+    # changing this means re-indexing, vectors from different models can't be compared
+    gemini_embedding_model: str
 
     backend_url: str = "http://localhost:8000"
     frontend_url: str = "http://localhost:3000"
