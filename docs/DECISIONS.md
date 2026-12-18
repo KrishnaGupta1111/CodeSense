@@ -1,6 +1,6 @@
 # Decisions — CodeSense
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-18
 Each record answers: **what we chose, over what, why, and what we gave up.**
 The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a record whenever a real decision is made (template at the end).
 
@@ -41,6 +41,9 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-33 | Free-tier Gemini, Flash Lite for development | Cost |
 | D-34 | Structured output with Gemini's JSON schema mode | Agents |
 | D-35 | Failed reviews can be retried, stuck ones are failed at startup | Infra |
+| D-36 | Download the repo as one archive to index it | RAG |
+| D-37 | `gemini-embedding-2` with 768 dimensions | RAG |
+| D-38 | Chunk by function and class, split big classes | RAG |
 
 ---
 
@@ -307,6 +310,31 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
   Background tasks die with the server (`uvicorn --reload` restarts on every save), so a review still "running" after a restart never finishes.
 - **Gave up:** with several server processes, one restarting would also fail the others' running reviews. Fine for a
   one-process prototype; a real queue fixes it later.
+
+## RAG (Step 4)
+
+### D-36 · Download the repo as one archive to index it
+- **Chose:** one `GET /repos/{owner}/{repo}/tarball/{sha}` request, read in memory with Python's `tarfile`.
+- **Over:** listing the tree and fetching every file through the contents API.
+- **Why:** 1 request instead of hundreds, so it's faster and uses less of the GitHub rate limit. Files are read in memory only,
+  never written to disk or run (D-20).
+- **Gave up:** we download files we then skip (README, images). Fine for normal repos; very large repos would need a size limit.
+
+### D-37 · `gemini-embedding-2` with 768 dimensions
+- **Chose:** `gemini-embedding-2` (8,192 input tokens), shortened to 768 numbers per chunk. Chunks are embedded as
+  `RETRIEVAL_DOCUMENT`, search questions as `CODE_RETRIEVAL_QUERY`.
+- **Over:** `gemini-embedding-001` (2,048 input tokens), or the full 3,072 dimensions.
+- **Why:** both models worked in a test, and embedding-2 separated the right code from the wrong code slightly better and takes 4× bigger chunks.
+  pgvector's HNSW index supports at most 2,000 dimensions, and 768 is 4× smaller to store and compare, with little quality loss.
+- **Gave up:** a little accuracy. Changing the model later means re-indexing, because vectors from different models can't be compared.
+
+### D-38 · Chunk by function and class, split big classes
+- **Chose:** one chunk per function or class (with its decorators). Classes over 150 lines become one chunk per method
+  (`Class.method`). Nested functions stay inside their parent. A file with no functions or classes becomes one `module` chunk.
+- **Over:** fixed-size chunks (e.g. every 50 lines), or always splitting classes into methods.
+- **Why:** a chunk is a complete, meaningful unit with a name, so search results make sense and can be looked up by name.
+  Small classes stay whole because the class and its methods only make sense together.
+- **Gave up:** anonymous functions (e.g. inline callbacks) aren't their own chunks; they stay inside whatever contains them.
 
 ---
 

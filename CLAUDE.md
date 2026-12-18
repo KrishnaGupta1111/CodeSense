@@ -177,6 +177,11 @@ MCP server, BYOK, deployment, CI, demo video.
   match the Pydantic shape, and we still get token usage. No temperature set: flash-lite models only allow default sampling.
 - A failed review is re-run on the next click (same row, unique per commit stays); reviews still pending/running at startup are
   marked failed, because background tasks die with the server (`--reload` restarts on every save).
+- Repo downloaded as one tarball (1 request, read in memory, never written to disk or run) instead of one API call per file.
+- `gemini-embedding-2` at 768 dimensions (pgvector HNSW max is 2000; 4x smaller, little quality loss); chunks embedded as
+  RETRIEVAL_DOCUMENT with the file path in front, questions as CODE_RETRIEVAL_QUERY. Changing the model means re-indexing.
+- Chunks = one function/class (with decorators); classes over 150 lines become method chunks; files with no symbols become
+  one `module` chunk. Meaningful, named units instead of fixed-size text blocks.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -214,4 +219,11 @@ MCP server, BYOK, deployment, CI, demo video.
   file:line links to GitHub at the reviewed commit). Lint + types + build OK.
   Browser-tested ✅ with planted-bug PR #2 in codesense-playground: SQL injection (line 10, high) + ZeroDivisionError (line 18, medium).
   First try hit Gemini 503 "high demand" → review failed cleanly; added a "Gemini is busy" message for 5xx/connection/timeout errors.
-  **Pending:** user commits, one PR for Part A + B, merge. Then **Step 3 is done**.
+  Merged to main as PR #4. **Step 3 done.**
+- Step 4, branch `feat/treesitter-code-indexing` written: indexer.py (tarball → Tree-sitter chunks for .py/.js/.jsx/.ts/.tsx →
+  gemini-embedding-2 at 768 dims → code_chunks; skip if default branch sha unchanged; swap chunks in one transaction),
+  github.py (get_branch_sha, download_repo_archive), models + migration 0003 (code_chunks with HNSW cosine index +
+  (repository_id, symbol_name) index; repositories.indexed_commit_sha/index_status/indexed_at), GEMINI_EMBEDDING_MODEL setting,
+  tree-sitter + grammars + pgvector. Not hooked into reviews yet (next branch). Tested with scripts only: 17/17 offline checks,
+  real index of codesense-playground (4 chunks, exact lines; re-run skipped; "removes a user" → delete_user top at 0.715).
+  content_tsv + GIN come with `feat/hybrid-search-rrf`. **Pending:** user adds GEMINI_EMBEDDING_MODEL to .env, commits, PR, merge.
