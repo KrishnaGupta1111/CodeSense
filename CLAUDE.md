@@ -182,6 +182,12 @@ MCP server, BYOK, deployment, CI, demo video.
   RETRIEVAL_DOCUMENT with the file path in front, questions as CODE_RETRIEVAL_QUERY. Changing the model means re-indexing.
 - Chunks = one function/class (with decorators); classes over 150 lines become method chunks; files with no symbols become
   one `module` chunk. Meaningful, named units instead of fixed-size text blocks.
+- Hybrid search = Postgres full-text (`simple` config, GIN, `websearch_to_tsquery` so `delete_user` matches as adjacent words)
+  + pgvector cosine, 20 each, merged with RRF (1/(60+rank)): ranks, because the two scores are on different scales.
+- Related code order: definitions of names in added lines → callers of changed functions → hybrid search fill, until ~8K tokens
+  / 10 chunks. Changed functions' old versions aren't sent; an insert between old lines 12 and 13 counts as 12.5, so a new
+  function added below another doesn't mark that one as changed.
+- RAG never fails a review: indexing + retrieval run in their own DB session in try/except; on error the review is diff-only.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -226,4 +232,16 @@ MCP server, BYOK, deployment, CI, demo video.
   (repository_id, symbol_name) index; repositories.indexed_commit_sha/index_status/indexed_at), GEMINI_EMBEDDING_MODEL setting,
   tree-sitter + grammars + pgvector. Not hooked into reviews yet (next branch). Tested with scripts only: 17/17 offline checks,
   real index of codesense-playground (4 chunks, exact lines; re-run skipped; "removes a user" → delete_user top at 0.715).
-  content_tsv + GIN come with `feat/hybrid-search-rrf`. **Pending:** user adds GEMINI_EMBEDDING_MODEL to .env, commits, PR, merge.
+  content_tsv + GIN come with `feat/hybrid-search-rrf`. Merged to main as PR #5.
+- Step 4, branch `feat/hybrid-search-rrf` written: migration 0004 (content_tsv generated column + GIN), search.py (keyword_search,
+  vector_search, rrf_merge, search_code — becomes the agents' search_codebase tool in Step 5 — and find_related_code),
+  diff.changed_old_lines, reviewer prompt gets a "Related code" section + rules, run_review indexes then retrieves
+  (get_related_code, falls back to diff-only), info logging in main.py (shows indexing + related chunks in the terminal).
+  Verified: 19/19 search checks, reviews 20/20, indexer 17/17, login 16/16, repos 7/7, diff 15/15, alembic check clean.
+  Live test on codesense-playground PR #3 (main: auth.py/products.py/users.py, 8 chunks; PR adds ban_user without
+  require_admin + makes require_admin return a bool). Retrieval: get_db (definition) + delete_product/update_price/delete_user
+  (callers), old require_admin left out. First prompt ("never report problems in related code") made Gemini drop the
+  broken-callers bug; rule changed to "report it on the changed line in the diff". After that, broken callers caught
+  2/3 with RAG vs 1/4 diff-only; ban_user caught every time; ~1.45K vs ~0.83K tokens.
+  Browser-tested ✅ on PR #3: high "missing admin check in ban_user", explanation cites delete_user and other functions
+  that call require_admin (context only RAG provided); 1,414 tokens, 10s. **Pending:** commit, PR, merge → Step 4 done.

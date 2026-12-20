@@ -114,7 +114,7 @@ as one `module` row.
 | Column | Used for |
 |---|---|
 | `embedding` | Vector (semantic) search. 768 numbers per chunk (`gemini-embedding-2`, shortened from 3072, see D-37) |
-| `content_tsv` | Keyword search. It is a generated column using the `simple` config, which doesn't stem English words. That is important for code identifiers. Added with hybrid search (`feat/hybrid-search-rrf`) |
+| `content_tsv` | Keyword search. It is a generated column using the `simple` config, which doesn't stem English words. That is important for code identifiers (`delete_user` is stored as `delete` + `user`, `getUserById` as one word) |
 | `symbol_name` | **Precise RAG**: exact lookup of a changed function's definition and callers |
 | `file_path`, `start_line`, `end_line` | Citing the exact location in context and findings |
 
@@ -124,7 +124,7 @@ On re-index, a repo's old chunks are deleted and replaced in one transaction.
 | Table | Index | Why |
 |---|---|---|
 | `code_chunks` | **HNSW** on `embedding` (cosine distance) | Fast approximate nearest-neighbour search |
-| `code_chunks` | **GIN** on `content_tsv` | Fast full-text keyword search (added with hybrid search) |
+| `code_chunks` | **GIN** on `content_tsv` | Fast full-text keyword search |
 | `code_chunks` | B-tree on `(repository_id, symbol_name)` | Exact symbol lookup for precise RAG |
 | `reviews` | Unique `(repository_id, pr_number, head_sha)` | Dedupe reviews per commit |
 | `reviews` | (none extra) for `(repository_id, pr_number)` | The unique index above starts with these two columns, so it already serves "a PR's reviews" |

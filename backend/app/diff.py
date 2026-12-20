@@ -15,6 +15,7 @@ MINIFIED_SUFFIXES = (".min.js", ".min.css", ".map")
 GENERATED_DIRS = {"node_modules", "dist", "build", ".next", "__pycache__", "vendor", "coverage"}
 
 HUNK_HEADER = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+OLD_HUNK_START = re.compile(r"^@@ -(\d+)(?:,(\d+))?")
 
 
 @dataclass
@@ -75,6 +76,29 @@ def number_lines(hunk: list[str]) -> list[str]:
             out.append(f"{line_no:>5} {line}")
             line_no += 1
     return out
+
+
+def changed_old_lines(patch: str) -> set[float]:
+    # where the patch changes the old file (the one we indexed). a removed line is its own number,
+    # code added between old lines 12 and 13 is 12.5, so it only counts for a function containing both lines
+    changed = set()
+    for hunk in split_hunks(patch):
+        match = OLD_HUNK_START.match(hunk[0])
+        old_line = int(match.group(1)) if match else 0
+        if match and match.group(2) == "0":  # "-12,0" means "insert after line 12"
+            old_line += 1
+
+        for line in hunk[1:]:
+            if line.startswith("\\"):
+                continue
+            if line.startswith("-"):
+                changed.add(old_line)
+                old_line += 1
+            elif line.startswith("+"):
+                changed.add(old_line - 0.5)
+            else:
+                old_line += 1
+    return changed
 
 
 def format_file(file: dict) -> str | None:
