@@ -1,7 +1,8 @@
 from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, Integer, Text, UniqueConstraint, func
+from sqlalchemy import BigInteger, Computed, DateTime, ForeignKey, Index, Integer, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # gemini embeddings can be 3072 long, but pgvector's hnsw index allows max 2000. 768 is 4x smaller and nearly as good
@@ -93,6 +94,8 @@ class CodeChunk(Base):
             postgresql_ops={"embedding": "vector_cosine_ops"},
         ),
         Index("ix_code_chunks_repo_symbol", "repository_id", "symbol_name"),
+        # gin is like the index at the back of a book: word -> rows that contain it
+        Index("ix_code_chunks_content_tsv", "content_tsv", postgresql_using="gin"),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -105,3 +108,8 @@ class CodeChunk(Base):
     end_line: Mapped[int] = mapped_column(Integer)
     content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list[float]] = mapped_column(Vector(EMBEDDING_DIMENSIONS))
+    # the words of the code, filled in by postgres itself. 'simple' keeps words as they are (no english stemming),
+    # which is what we want for code names. only used inside sql, so it's never loaded
+    content_tsv: Mapped[str] = mapped_column(
+        TSVECTOR, Computed("to_tsvector('simple', content)", persisted=True), deferred=True
+    )

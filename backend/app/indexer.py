@@ -140,11 +140,14 @@ def chunk_file(path: str, source: bytes) -> list[Chunk]:
     return chunks
 
 
+def embedding_model() -> GoogleGenerativeAIEmbeddings:
+    return GoogleGenerativeAIEmbeddings(model=settings.gemini_embedding_model, api_key=settings.gemini_api_key)
+
+
 async def embed_chunks(chunks: list[Chunk]) -> list[list[float]]:
-    embeddings = GoogleGenerativeAIEmbeddings(model=settings.gemini_embedding_model, api_key=settings.gemini_api_key)
     # the path helps too, "auth/session.py" already says a lot about the code inside
     texts = [f"{chunk.file_path}\n{chunk.content}" for chunk in chunks]
-    return await embeddings.aembed_documents(
+    return await embedding_model().aembed_documents(
         texts, task_type="RETRIEVAL_DOCUMENT", output_dimensionality=EMBEDDING_DIMENSIONS
     )
 

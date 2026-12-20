@@ -5,8 +5,9 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
 from app.config import settings
+from app.models import CodeChunk
 
-# fixed text first and the pr last, so every prompt starts the same way (helps caching later)
+# fixed text first, then the pr (diff + related code), so every prompt starts the same way (helps caching later)
 SYSTEM_PROMPT = """You are an experienced code reviewer. You review the changes in a GitHub pull request \
 written in Python, JavaScript or TypeScript.
 
@@ -20,6 +21,15 @@ How the diff is shown:
 - each file starts with "### path (status)"
 - each line starts with its line number in the new file, then "+" (added), "-" (removed) or a space (unchanged)
 - removed and unchanged lines are only there for context
+
+Related code:
+- after the diff there may be a "Related code" section from the rest of the repository: functions the changes use,
+  code that calls the changed functions, and similar code. Each piece starts with "### path:lines (type name)"
+- use it to understand the changes, e.g. a check that similar code always does but the new code skips,
+  or a caller that breaks because of the change
+- it shows the code before this pull request. Don't report problems that are only in the related code itself
+- if a change breaks or weakens related code (e.g. callers rely on behaviour the change removed), report it on the
+  changed line in the diff
 
 Rules:
 - only report problems in added lines, and use the line number shown in front of that line
@@ -43,7 +53,19 @@ class ReviewResult(BaseModel):
     findings: list[Finding]
 
 
-async def review_diff(pr_title: str, diff_text: str) -> tuple[list[Finding], int]:
+def build_prompt(pr_title: str, diff_text: str, related: list[CodeChunk]) -> str:
+    parts = [f"Pull request: {pr_title}", "## Changes", diff_text]
+    if related:
+        parts.append("## Related code")
+        for chunk in related:
+            parts.append(
+                f"### {chunk.file_path}:{chunk.start_line}-{chunk.end_line} ({chunk.symbol_type} {chunk.symbol_name})\n"
+                f"```{chunk.language}\n{chunk.content}\n```"
+            )
+    return "\n\n".join(parts)
+
+
+async def review_diff(pr_title: str, diff_text: str, related: list[CodeChunk]) -> tuple[list[Finding], int]:
     # no temperature here: flash-lite models only allow google's default sampling
     llm = ChatGoogleGenerativeAI(
         model=settings.gemini_model,
@@ -56,7 +78,7 @@ async def review_diff(pr_title: str, diff_text: str) -> tuple[list[Finding], int
 
     result = await reviewer.ainvoke([
         SystemMessage(SYSTEM_PROMPT),
-        HumanMessage(f"Pull request: {pr_title}\n\n{diff_text}"),
+        HumanMessage(build_prompt(pr_title, diff_text, related)),
     ])
     if result["parsing_error"]:
         raise result["parsing_error"]

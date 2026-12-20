@@ -44,6 +44,9 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-36 | Download the repo as one archive to index it | RAG |
 | D-37 | `gemini-embedding-2` with 768 dimensions | RAG |
 | D-38 | Chunk by function and class, split big classes | RAG |
+| D-39 | Hybrid search merged with RRF (k = 60) | RAG |
+| D-40 | Precise RAG first, hybrid search fills the rest | RAG |
+| D-41 | RAG never fails a review | RAG |
 
 ---
 
@@ -335,6 +338,31 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Why:** a chunk is a complete, meaningful unit with a name, so search results make sense and can be looked up by name.
   Small classes stay whole because the class and its methods only make sense together.
 - **Gave up:** anonymous functions (e.g. inline callbacks) aren't their own chunks; they stay inside whatever contains them.
+
+### D-39 · Hybrid search merged with RRF (k = 60)
+- **Chose:** Postgres full-text search (`tsvector` with the `simple` config + GIN index) and pgvector cosine search, 20 results each,
+  merged with Reciprocal Rank Fusion: every list gives a chunk `1 / (60 + rank)` points.
+- **Over:** vector search only, or adding the two raw scores together.
+- **Why:** vectors miss exact names (`require_admin`), keywords miss similar code with other names. The two scores are on different
+  scales, so RRF uses only the ranks. `simple` keeps code words as they are (no English stemming), and `websearch_to_tsquery`
+  matches `delete_user` as the two words next to each other, not scattered.
+- **Gave up:** a re-ranking model would order results better, but it's another model call per review.
+
+### D-40 · Precise RAG first, hybrid search fills the rest
+- **Chose:** related code is picked in this order, until about 8K tokens or 10 chunks: (1) definitions of names used in the added
+  lines (exact `symbol_name` match), (2) callers of the functions the PR changes (keyword search for their names),
+  (3) hybrid search over the PR title + added code. The changed functions' old versions aren't sent.
+  "Changed" means a removed line or an insert *inside* the function (an insert between old lines 12 and 13 is 12.5).
+- **Over:** only hybrid search, or sending whole changed files.
+- **Why:** definitions and callers are the context a human reviewer opens first, and exact lookups are free (no embedding call).
+  Search only fills the space that's left. The budget keeps a review within the 25K–45K token target.
+- **Gave up:** a name can match an unrelated function with the same name in another file; the budget limits the damage.
+
+### D-41 · RAG never fails a review
+- **Chose:** indexing and retrieval run in their own DB session inside a try/except. On any error, the review runs on the diff only.
+- **Over:** failing the whole review when indexing or the embedding API fails.
+- **Why:** related code makes a review better but isn't required. On the free tier, the embedding quota can run out.
+- **Gave up:** a review can silently be "diff only"; the server log says so.
 
 ---
 
