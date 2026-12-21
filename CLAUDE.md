@@ -156,7 +156,8 @@ MCP server, BYOK, deployment, CI, demo video.
 - Token optimizations copied from production reviewers (file filtering, diff-only, token budget, cache-friendly prompts,
   precise RAG, rule-based risk tiers). Our coordinator → specialists → dedupe design matches Cloudflare's production reviewer.
 - Index a repo on its first review; store the indexed commit SHA and re-index only if the default branch moved: no wasted embedding calls.
-- merge_results dedupes by same file + nearby line + similar title: deterministic and free, no LLM needed.
+- merge_results dedupes by same file + same line, or nearby line (≤3) + similar title (difflib ≥ 0.6); a Testing finding never
+  duplicates a bug; most severe kept, ties → security > correctness > testing. Deterministic and free, no LLM needed.
 - Server-side sessions: cookie holds only a random session id; the user's GitHub token never reaches the browser.
 - Unique (repo, PR, head_sha) on reviews: duplicate webhook deliveries or double clicks don't trigger a second review of the same commit.
 - Check repo access with the user's own GitHub token before using the App's installation token; return 404 (not 403) so private repos aren't revealed.
@@ -188,6 +189,10 @@ MCP server, BYOK, deployment, CI, demo video.
   / 10 chunks. Changed functions' old versions aren't sent; an insert between old lines 12 and 13 counts as 12.5, so a new
   function added below another doesn't mark that one as changed.
 - RAG never fails a review: indexing + retrieval run in their own DB session in try/except; on error the review is diff-only.
+- Agents run in parallel in one LangGraph run (operator.add reducers join findings + tokens); one failing agent fails the
+  whole review (retry exists) instead of showing a "completed" review with an agent missing.
+- Shared system prompt + PR text first, each agent's task last: same prefix for all 3 calls (cacheable), rules in one place.
+- Testing agent is skipped when no .py/.js/.jsx/.ts/.tsx file is in the diff (router rule, no LLM).
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -244,4 +249,15 @@ MCP server, BYOK, deployment, CI, demo video.
   broken-callers bug; rule changed to "report it on the changed line in the diff". After that, broken callers caught
   2/3 with RAG vs 1/4 diff-only; ban_user caught every time; ~1.45K vs ~0.83K tokens.
   Browser-tested ✅ on PR #3: high "missing admin check in ban_user", explanation cites delete_user and other functions
-  that call require_admin (context only RAG provided); 1,414 tokens, 10s. **Pending:** commit, PR, merge → Step 4 done.
+  that call require_admin (context only RAG provided); 1,414 tokens, 10s. Merged to main as PR #6. **Step 4 done.**
+- Step 5, branch `feat/langgraph-review-workflow` written: langgraph 1.3, graph.py (ReviewState, prepare_context →
+  choose_agents → security/correctness/testing in parallel → merge_results; get_related_code moved here), reviewer.py
+  (shared SYSTEM_PROMPT + AGENT_TASKS, build_prompt/review_diff take the agent), reviews.py runs review_graph and saves
+  each finding's agent, dashboard shows "<agent> agent" on each finding. Verified: reviews 22/22, search 20/20,
+  indexer 17/17, login 16/16, repos 7/7, diff 15/15, alembic check clean, lint + types OK.
+  Live graph runs on playground PR #3: 1st run showed 2 dedupe gaps + Testing agent reporting a bug → fixed (same-line rule,
+  testing never duplicates a bug, stricter testing prompt). Final run: security high ban_user:30, correctness high
+  require_admin auth.py:2, testing medium "missing test for ban_user"; 4.5K tokens, 7s.
+  Browser-tested ✅ on PR #3: 5 raw → 3 findings (both correctness findings merged into security's), security high
+  require_admin (auth.py:2) + security high ban_user (users.py:30) + testing medium missing ban_user test; 4,675 tokens, 12s.
+  **Pending:** commit, PR, merge.

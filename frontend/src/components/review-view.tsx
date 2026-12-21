@@ -140,6 +140,7 @@ function FindingCard({ finding, review }: { finding: Finding; review: Review }) 
           {finding.severity}
         </span>
         <span className="font-medium">{finding.title}</span>
+        <span className="ml-auto text-xs text-zinc-500 capitalize">{finding.agent} agent</span>
       </div>
       <a href={fileUrl} target="_blank" rel="noreferrer" className="font-mono text-sm text-zinc-500 hover:underline">
         {finding.file_path}:{finding.line}

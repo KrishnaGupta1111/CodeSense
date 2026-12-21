@@ -107,18 +107,20 @@ flowchart LR
 ### Shared state (one object passed through the graph)
 | Field | Written by | Content |
 |---|---|---|
-| `pr` | input | repo, PR number, title, description, head SHA |
-| `diff_context` | `prepare_context` | filtered diff hunks within the token budget + list of skipped files |
-| `rag_context` | `prepare_context` | retrieved code chunks (definitions, callers, hybrid results) |
-| `risk_tier` | `prepare_context` | which agents run, and whether they get the search tool |
-| `findings` | each agent | list of findings. Uses an **append reducer** so parallel agents don't overwrite each other |
-| `final_findings` | `merge_results` | deduplicated list, sorted by severity |
+| `repository_id`, `repo_full_name`, `installation_id`, `pr_number`, `pr_title` | input | which PR to review |
+| `diff` | `prepare_context` | filtered diff hunks within the token budget + list of skipped files |
+| `related` | `prepare_context` | retrieved code chunks (definitions, callers, hybrid results) |
+| `findings` | each agent | findings tagged with the agent. Uses an **append reducer** (`operator.add`) so parallel agents don't overwrite each other |
+| `tokens` | each agent | summed with the same kind of reducer |
+| `merged` | `merge_results` | deduplicated list, sorted by severity |
 
 ### Nodes
-- **`prepare_context`** (no LLM): filters files, builds the diff within the budget, and runs RAG **once** so all agents share it. It also picks the risk tier.
-- **Agents** (LLM): same structure, different instructions. Each returns a Pydantic `list[Finding]` and has a
-  `search_codebase(query)` tool, **max 3 calls**.
-- **`merge_results`** (no LLM): merges the 3 lists, removes duplicates (same file, nearby line, similar title) and sorts high → low.
+- **`prepare_context`** (no LLM): filters files, builds the diff within the budget, and runs RAG **once** so all agents share it.
+- **`choose_agents`** (router, no LLM): picks which agents run from the risk-tier rules below.
+- **Agents** (LLM): same shared prompt, with each agent's task added at the end (cache-friendly). Each returns a Pydantic
+  `list[Finding]`. Part 2 of Step 5 gives each a `search_codebase(query)` tool, **max 3 calls**.
+- **`merge_results`** (no LLM): merges the lists, removes duplicates (same file and same line, or nearby line with a
+  similar title; a missing test never duplicates a bug) and sorts high → low.
 
 ### Rule-based risk tiers (Step 5, no LLM)
 | Condition | Effect |

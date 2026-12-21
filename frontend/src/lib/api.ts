@@ -28,8 +28,10 @@ export type PullRequest = {
 
 export type Severity = "high" | "medium" | "low";
 
+export type Agent = "security" | "correctness" | "testing";
+
 export type Finding = {
-  agent: string;
+  agent: Agent;
   file_path: string;
   line: number;
   severity: Severity;
