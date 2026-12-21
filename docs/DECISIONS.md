@@ -1,6 +1,6 @@
 # Decisions — CodeSense
 
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-20
 Each record answers: **what we chose, over what, why, and what we gave up.**
 The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a record whenever a real decision is made (template at the end).
 
@@ -47,6 +47,10 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-39 | Hybrid search merged with RRF (k = 60) | RAG |
 | D-40 | Precise RAG first, hybrid search fills the rest | RAG |
 | D-41 | RAG never fails a review | RAG |
+| D-42 | Parallel agents in one LangGraph run; one failure fails the review | Agents |
+| D-43 | Shared prompt first, the agent's task last | Cost |
+| D-44 | merge_results rules for duplicates | Agents |
+| D-45 | Skip the Testing agent when no code changed | Cost |
 
 ---
 
@@ -112,7 +116,7 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Chose:** `prepare_context` and `merge_results` as plain Python graph nodes.
 - **Over:** an LLM "supervisor" agent that routes work and merges results.
 - **Why:** routing and dedupe are rule-based. An LLM would add cost, latency and randomness for no benefit. RAG runs
-  **once** and is shared by all agents. Dedupe rule: same file + nearby line + similar title.
+  **once** and is shared by all agents. Dedupe rules: see D-44.
 - **Gave up:** can't route on meaning (e.g. "this looks like auth code"). We use file-path rules instead.
 
 ## RAG
@@ -363,6 +367,42 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Over:** failing the whole review when indexing or the embedding API fails.
 - **Why:** related code makes a review better but isn't required. On the free tier, the embedding quota can run out.
 - **Gave up:** a review can silently be "diff only"; the server log says so.
+
+## Multi-agent review (Step 5)
+
+### D-42 · Agents run in parallel in one LangGraph run; one failing agent fails the review
+- **Chose:** `prepare_context` fans out to the agents in one LangGraph graph. Each agent returns its findings and tokens.
+  `operator.add` reducers join them in the shared state, and `merge_results` runs once all of them are done.
+  If one agent errors (e.g. Gemini 503), the whole review fails and can be retried.
+- **Over:** calling the agents one after another, or saving partial results when an agent fails.
+- **Why:** parallel calls keep a review at about the time of one call (~7–9s instead of ~25s). A review marked "completed"
+  with one agent silently missing would be misleading; retry already exists (D-35).
+- **Gave up:** a review with 3 calls fails a bit more often than one with 1 call (each call already retries twice).
+
+### D-43 · Shared prompt first, the agent's task last
+- **Chose:** all agents get the same system prompt (diff format, related code, rules) and the same PR text. Each agent's
+  specialty ("Your task") is added at the very end of the message.
+- **Over:** one separate system prompt per agent.
+- **Why:** the three prompts start with the same text, so the provider can cache that prefix (prompt caching), and the
+  rules only live in one place.
+- **Gave up:** the specialty comes after the diff instead of at the top, where models pay the most attention.
+
+### D-44 · merge_results rules for duplicates
+- **Chose:** two findings are the same problem if they are in the same file and on the same line, or within 3 lines
+  with similar titles (difflib ratio ≥ 0.6). A Testing finding never duplicates a bug finding. The most severe one is
+  kept; on a tie, security → correctness → testing.
+- **Over:** similar titles only, or an LLM call to compare findings.
+- **Why:** in a live test, Security and Correctness reported the same bug on the same line with completely different
+  titles ("Weakened authorization check…" vs "require_admin no longer enforces…"). A missing test on a function's line is
+  a different problem from a bug on that line. Plain rules are free and deterministic.
+- **Gave up:** two different bugs on exactly the same line show up as one.
+
+### D-45 · Skip the Testing agent when no code changed
+- **Chose:** a plain rule in the graph's router: if no `.py/.js/.jsx/.ts/.tsx` file is in the diff, the Testing agent
+  doesn't run. If nothing reviewable is left, no agent runs.
+- **Over:** always running all 3 agents, or letting an LLM decide.
+- **Why:** docs or config changes have nothing to test; one less call saves tokens and free-tier requests.
+- **Gave up:** nothing real; tests for config are rare.
 
 ---
 

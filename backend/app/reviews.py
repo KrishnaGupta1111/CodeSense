@@ -9,18 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_session
 from app.db import SessionLocal, get_db
-from app.diff import PreparedDiff, prepare_diff
-from app.github import get_installation_token, get_pull, get_repo, get_repo_installation_id, list_pull_files
-from app.indexer import index_repository
-from app.models import CodeChunk, Finding, Repository, Review, UserSession
+from app.github import get_pull, get_repo, get_repo_installation_id
+from app.graph import SEVERITY_ORDER, review_graph
+from app.models import Finding, Repository, Review, UserSession
 from app.repos import github_error
-from app.reviewer import review_diff
-from app.search import find_related_code
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["reviews"])
-
-SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
 @router.post("/repos/{owner}/{repo}/pulls/{number}/reviews", status_code=202)
@@ -143,21 +138,14 @@ async def run_review(review_id: int):
         await db.commit()
 
         try:
-            owner, name = repository.full_name.split("/")
-            token = await get_installation_token(repository.installation_id)
-            files = await list_pull_files(token, owner, name, review.pr_number)
-            diff = prepare_diff(files)
-
-            findings, tokens = [], 0
-            if diff.included:  # every file was skipped (lockfiles, images...), nothing to send
-                related = await get_related_code(repository.id, files, diff, review.pr_title)
-                logger.info(
-                    "review %s: %d related chunks: %s",
-                    review_id,
-                    len(related),
-                    ", ".join(f"{chunk.file_path}:{chunk.symbol_name}" for chunk in related),
-                )
-                findings, tokens = await review_diff(review.pr_title, diff.text, related)
+            # prepare_context -> security, correctness, testing in parallel -> merge_results
+            result = await review_graph.ainvoke({
+                "repository_id": repository.id,
+                "repo_full_name": repository.full_name,
+                "installation_id": repository.installation_id,
+                "pr_number": review.pr_number,
+                "pr_title": review.pr_title,
+            })
         except Exception as e:
             logger.exception("review %s failed", review_id)
             review.status = "failed"
@@ -166,11 +154,11 @@ async def run_review(review_id: int):
             await db.commit()
             return
 
-        for f in findings:
+        for f in result["merged"]:
             db.add(
                 Finding(
                     review_id=review.id,
-                    agent="correctness",  # only one agent for now, the other two come with langgraph
+                    agent=f.agent,
                     file_path=f.file,
                     line=f.line,
                     severity=f.severity,
@@ -180,22 +168,9 @@ async def run_review(review_id: int):
                 )
             )
         review.status = "completed"
-        review.tokens_used = tokens
+        review.tokens_used = result["tokens"]
         review.completed_at = datetime.now(timezone.utc)
         await db.commit()
-
-
-async def get_related_code(repository_id: int, files: list[dict], diff: PreparedDiff, pr_title: str) -> list[CodeChunk]:
-    # rag makes reviews better but must never break them, so on any error we review the diff only.
-    # it gets its own db session, so a failure here can't leave the review's session broken
-    try:
-        async with SessionLocal() as db:
-            repository = await db.get(Repository, repository_id)
-            await index_repository(db, repository)  # skipped if the default branch didn't move
-            return await find_related_code(db, repository_id, files, diff, pr_title)
-    except Exception:
-        logger.exception("could not get related code, reviewing the diff only")
-        return []
 
 
 def failure_message(e: Exception) -> str:
