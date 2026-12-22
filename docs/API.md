@@ -1,6 +1,6 @@
 # API — CodeSense Backend
 
-**Status:** Prototype design · **Last updated:** 2026-12-13
+**Status:** Prototype design · **Last updated:** 2026-12-23
 FastAPI backend at `http://localhost:8000`. The dashboard runs at `http://localhost:3000`.
 See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows and [DATABASE.md](DATABASE.md) for the tables.
 
@@ -153,7 +153,8 @@ Called by GitHub. In local development, smee.io forwards it. It has no session; 
    using a **constant-time** compare. If it doesn't match, return `401`, and nothing else runs.
 2. If the event isn't `pull_request`, or the action isn't `opened` / `synchronize`, return `204` (ignored).
 3. Upsert the repo (with `installation_id` from the payload) and create a review (`trigger = webhook`) for `pull_request.head.sha`.
-   If that commit was already reviewed, skip it.
+   If that commit already has a review, it isn't run again and that review is returned. A failed one is run again, so
+   "Redeliver" in the GitHub App settings works as a retry.
 4. Return `202` **immediately** (GitHub expects a reply within 10 s). The review runs in a background task. At the end it posts
    the findings to the PR as a review with `event: "COMMENT"` (Step 6).
 
