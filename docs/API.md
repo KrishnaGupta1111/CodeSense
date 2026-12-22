@@ -118,6 +118,7 @@ The dashboard **polls** this every few seconds until `status` is `completed` or 
   "status": "completed",
   "error": null,
   "tokens_used": 31250,
+  "github_review_id": 6465553448,
   "created_at": "2026-12-13T10:01:00Z",
   "completed_at": "2026-12-13T10:01:48Z",
   "findings": [
@@ -134,6 +135,7 @@ The dashboard **polls** this every few seconds until `status` is `completed` or 
 }
 ```
 `findings` is empty until the review is `completed`. They are sorted by severity (high → low).
+`github_review_id` is the PR review the bot posted, or `null` if nothing was posted.
 When `status` is `failed`, `error` holds a short message for the dashboard (the full error is only in the server log).
 
 ## 7. Webhook (Step 7)

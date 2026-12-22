@@ -50,6 +50,7 @@ export type Review = {
   status: ReviewStatus;
   error: string | null;
   tokens_used: number | null;
+  github_review_id: number | null;
   created_at: string;
   completed_at: string | null;
   findings: Finding[];

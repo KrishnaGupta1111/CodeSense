@@ -106,6 +106,19 @@ function Results({ review }: { review: Review }) {
         {review.findings.length} {review.findings.length === 1 ? "problem" : "problems"} found
         {seconds !== null && ` · took ${seconds}s`}
         {review.tokens_used ? ` · ${review.tokens_used.toLocaleString()} tokens` : ""}
+        {review.github_review_id && (
+          <>
+            {" · "}
+            <a
+              href={`https://github.com/${review.repo}/pull/${review.pr_number}#pullrequestreview-${review.github_review_id}`}
+              target="_blank"
+              rel="noreferrer"
+              className="underline"
+            >
+              View on GitHub
+            </a>
+          </>
+        )}
       </p>
 
       {review.findings.length === 0 && <p>No problems found in this pull request. 🎉</p>}

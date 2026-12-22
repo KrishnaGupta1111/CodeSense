@@ -1,6 +1,6 @@
 # Architecture — CodeSense
 
-**Status:** Prototype design · **Last updated:** 2026-12-21
+**Status:** Prototype design · **Last updated:** 2026-12-22
 See [PRD.md](PRD.md) for what we're building and why. This doc explains **how**.
 
 ## 1. Overview
@@ -80,8 +80,8 @@ sequenceDiagram
         BG->>LLM: Agent prompt (+ search_codebase tool calls)
     end
     BG->>BG: merge_results (dedupe, sort)
-    BG->>DB: Save findings, status = completed
     BG->>GH: Post PR review (event = COMMENT, inline comments) (Step 6)
+    BG->>DB: Save findings + github_review_id, status = completed
 
     loop Every few seconds
         UI->>API: GET review status
@@ -90,6 +90,7 @@ sequenceDiagram
     end
 ```
 If any step fails, the review is saved with `status = failed` and an error message, so the dashboard can show it.
+Posting is the exception: if GitHub refuses the comments, the review still completes and the error is logged.
 
 ## 4. LangGraph review workflow
 ```mermaid
@@ -185,7 +186,7 @@ Prompts are ordered for **cache-friendliness**: stable parts first, changing par
 |---|---|
 | User login | GitHub App **user authorization** flow ("Sign in with GitHub") → user access token |
 | Read repos / PRs / files | **Installation access token** (App JWT signed with the private key → token per installation) |
-| Post comments | `POST` a PR review with `event: "COMMENT"` and inline comments (with suggested-fix blocks). Never approve, request changes or merge |
+| Post comments | `POST` a PR review with `event: "COMMENT"` and inline comments (fixes as normal code blocks). Never approve, request changes or merge |
 | Webhooks | `pull_request` (opened, synchronize). smee.io forwards them to localhost during development |
 | Permissions | Contents: read · Pull requests: read & write · Metadata: read |
 

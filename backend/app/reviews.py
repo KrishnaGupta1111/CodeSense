@@ -1,4 +1,5 @@
 import logging
+from collections import Counter
 from datetime import datetime, timezone
 
 import httpx
@@ -9,8 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_session
 from app.db import SessionLocal, get_db
-from app.github import get_pull, get_repo, get_repo_installation_id
-from app.graph import SEVERITY_ORDER, review_graph
+from app.diff import PreparedDiff
+from app.github import create_pull_review, get_installation_token, get_pull, get_repo, get_repo_installation_id
+from app.graph import SEVERITY_ORDER, AgentFinding, review_graph
 from app.models import Finding, Repository, Review, UserSession
 from app.repos import github_error
 
@@ -114,6 +116,7 @@ async def get_review(
         "status": review.status,
         "error": review.error,
         "tokens_used": review.tokens_used,
+        "github_review_id": review.github_review_id,
         "created_at": review.created_at,
         "completed_at": review.completed_at,
         "findings": [
@@ -156,6 +159,10 @@ async def run_review(review_id: int):
             await db.commit()
             return
 
+        # posted before the status changes, so the dashboard has the github link when it stops polling
+        if result["diff"].included:
+            review.github_review_id = await post_to_github(repository, review, result["merged"], result["diff"])
+
         for f in result["merged"]:
             db.add(
                 Finding(
@@ -173,6 +180,56 @@ async def run_review(review_id: int):
         review.tokens_used = result["tokens"]
         review.completed_at = datetime.now(timezone.utc)
         await db.commit()
+
+
+async def post_to_github(
+    repository: Repository, review: Review, findings: list[AgentFinding], diff: PreparedDiff
+) -> int | None:
+    owner, name = repository.full_name.split("/")
+    # if posting fails the findings are still on the dashboard, so the review itself doesn't fail
+    try:
+        body, comments = build_github_review(findings, diff)
+        token = await get_installation_token(repository.installation_id)
+        review_id = await create_pull_review(token, owner, name, review.pr_number, review.head_sha, body, comments)
+    except httpx.HTTPStatusError as e:
+        logger.error("github refused review %s: %s %s", review.id, e.response.status_code, e.response.text)
+        return None
+    except Exception:
+        logger.exception("could not post review %s to github", review.id)
+        return None
+    logger.info("review %s posted to github with %d inline comments", review.id, len(comments))
+    return review_id
+
+
+def build_github_review(findings: list[AgentFinding], diff: PreparedDiff) -> tuple[str, list[dict]]:
+    # one comment on a line outside the diff makes github reject the whole review, so those go in the summary
+    comments = []
+    outside_diff = []
+    for f in findings:
+        if f.line in diff.diff_lines.get(f.file, set()):
+            comments.append({"path": f.file, "line": f.line, "side": "RIGHT", "body": comment_text(f)})
+        else:
+            outside_diff.append(f"`{f.file}:{f.line}`\n\n{comment_text(f)}")
+
+    if not findings:
+        summary = "No problems found in this pull request."
+    else:
+        counts = Counter(f.severity for f in findings)
+        by_severity = ", ".join(f"{counts[s]} {s}" for s in SEVERITY_ORDER if counts[s])
+        summary = f"Found {len(findings)} {'problem' if len(findings) == 1 else 'problems'}: {by_severity}."
+    return "\n\n---\n\n".join([f"### CodeSense review\n\n{summary}", *outside_diff]), comments
+
+
+def comment_text(f: AgentFinding) -> str:
+    text = f"**{f.severity.capitalize()}: {f.title}**\n\n{f.explanation}"
+    # "@app.get" in the model's text would notify the github user "app", an invisible space stops that
+    text = text.replace("@", "@\u200b")
+    if f.suggested_fix.strip():
+        # a normal code block, not a github "suggestion": that one replaces only the commented line,
+        # and our fixes are often a whole function. 4 backticks because the fix can contain 3
+        language = f.file.rsplit(".", 1)[-1]
+        text += f"\n\nSuggested fix:\n\n````{language}\n{f.suggested_fix}\n````"
+    return f"{text}\n\n<sub>{f.agent} agent</sub>"
 
 
 def failure_message(e: Exception) -> str:

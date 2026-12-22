@@ -1,6 +1,6 @@
 # Decisions — CodeSense
 
-**Last updated:** 2026-12-21
+**Last updated:** 2026-12-22
 Each record answers: **what we chose, over what, why, and what we gave up.**
 The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a record whenever a real decision is made (template at the end).
 
@@ -54,6 +54,8 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-46 | Our own agent loop, with the final answer as a tool | Agents |
 | D-47 | The search tool only returns code the agent doesn't have yet | RAG |
 | D-48 | No search tool for small pull requests | Cost |
+| D-49 | One GitHub review with inline comments, posted automatically | Integration |
+| D-50 | Fixes as normal code blocks, not one-click suggestions | Integration |
 
 ---
 
@@ -441,6 +443,25 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Why:** for a tiny change the related code is enough, and each search round re-sends the whole prompt. In the live
   test, searching raised a review from ~4.7K to ~15.5K tokens.
 - **Gave up:** a one-line change that breaks something far away can only be caught through the related code.
+
+## Posting to GitHub (Step 6)
+
+### D-49 · One GitHub review with inline comments, posted automatically
+- **Chose:** when a review finishes, the bot posts a single PR review (event always `COMMENT`) with a short summary and all
+  inline comments. A finding on a line outside the diff goes in the summary. If posting fails, the review is still
+  completed and the error is logged. `github_review_id` is saved in the same commit as the findings.
+- **Over:** one API call per comment, or a "Post to GitHub" button.
+- **Why:** one review means one notification. GitHub rejects the whole review if one comment is outside the diff, and LLMs
+  sometimes get a line wrong, so lines are checked first. Webhook reviews run with nobody at the dashboard to click.
+- **Gave up:** no human check before comments appear (human approval is on the "later" list). If posting fails, there is no
+  retry yet. If the server dies between posting and saving, a retry would post twice.
+
+### D-50 · Fixes as normal code blocks, not one-click suggestions
+- **Chose:** the suggested fix is shown as a normal code block.
+- **Over:** GitHub's `suggestion` block with a "Commit suggestion" button.
+- **Why:** a suggestion replaces exactly the commented line. Our fixes are often a whole function, so one click would
+  leave broken code in the PR.
+- **Gave up:** the author copies the fix by hand.
 
 ---
 

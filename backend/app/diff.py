@@ -24,6 +24,7 @@ class PreparedDiff:
     included: list[str] = field(default_factory=list)
     skipped: dict[str, str] = field(default_factory=dict)  # filename -> reason
     over_budget: list[str] = field(default_factory=list)
+    diff_lines: dict[str, set[int]] = field(default_factory=dict)  # filename -> lines that can get an inline comment
     tokens: int = 0
 
 
@@ -76,6 +77,19 @@ def number_lines(hunk: list[str]) -> list[str]:
             out.append(f"{line_no:>5} {line}")
             line_no += 1
     return out
+
+
+def new_file_lines(patch: str) -> set[int]:
+    # every line of the new file the diff shows (added + unchanged), github only accepts comments on these
+    lines = set()
+    for hunk in split_hunks(patch):
+        match = HUNK_HEADER.match(hunk[0])
+        line_no = int(match.group(1)) if match else 0
+        for line in hunk[1:]:
+            if not line.startswith(("-", "\\")):
+                lines.add(line_no)
+                line_no += 1
+    return lines
 
 
 def changed_old_lines(patch: str) -> set[float]:
@@ -136,6 +150,7 @@ def prepare_diff(files: list[dict], token_budget: int = DIFF_TOKEN_BUDGET) -> Pr
 
         blocks.append(block)
         result.included.append(name)
+        result.diff_lines[name] = new_file_lines(file["patch"])
         result.tokens += cost
 
     if result.over_budget:
