@@ -203,6 +203,11 @@ MCP server, BYOK, deployment, CI, demo video.
   search (agents run in parallel), a failed search returns nothing instead of failing the review.
 - No search tool when fewer than 5 lines of code are added: each search round re-sends the whole prompt
   (live test: ~4.7K → ~15.5K tokens with searches).
+- Findings are posted automatically as one PR review (event always COMMENT): one notification, and webhooks have nobody to
+  click a button. Lines outside the diff go in the summary, because one bad line makes GitHub reject the whole review.
+  A failed post is logged and never fails the review.
+- Fixes on GitHub are normal code blocks, not one-click `suggestion` blocks: those replace only the commented line, and our
+  fixes are often a whole function.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -284,4 +289,12 @@ MCP server, BYOK, deployment, CI, demo video.
   Agent loop 15/15. Browser-tested ✅ on PR #3: all 3 agents searched (2–3 times each), no failures; security high
   require_admin + security high ban_user + testing medium missing ban_user test; 21,239 tokens.
   Page showed "took 5280s": a retried review kept its first created_at → retry now resets created_at (reviews 24/24).
-  **Pending:** commit, PR, merge → Step 5 done.
+  Merged to main as PR #8. **Step 5 done.**
+- Step 6, branch `feat/post-inline-review-comments` written: github.py create_pull_review, diff.py new_file_lines +
+  PreparedDiff.diff_lines, reviews.py post_to_github / build_github_review / comment_text ("@" gets an invisible space so
+  model text can't notify real users), migration 0005 (reviews.github_review_id), "View on GitHub" link on the dashboard.
+  Verified: reviews 37/37, agent loop 15/15, search 23/23, login 16/16, repos 7/7, diff 15/15, indexer 17/17,
+  alembic check clean, lint + types OK. Live: review 49's saved findings posted on playground PR #3 by the bot
+  (1 review, 3 inline comments, state COMMENTED). Browser-tested ✅ on PR #1 (README only):
+  Review button -> bot posted "No problems found" by itself, 2 agents (testing skipped), 2,700 tokens, 13s.
+  **Pending:** commit, PR, merge.

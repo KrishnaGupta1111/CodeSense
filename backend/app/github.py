@@ -153,3 +153,22 @@ async def list_pull_files(token: str, owner: str, repo: str, number: int) -> lis
         )
     res.raise_for_status()
     return res.json()
+
+
+async def create_pull_review(
+    token: str, owner: str, repo: str, number: int, commit_sha: str, body: str, comments: list[dict]
+) -> int:
+    # one review with all the inline comments, so the author gets a single notification
+    async with httpx.AsyncClient(timeout=30) as client:
+        res = await client.post(
+            f"{API_URL}/repos/{owner}/{repo}/pulls/{number}/reviews",
+            headers=github_headers(token),
+            json={
+                "commit_id": commit_sha,
+                "event": "COMMENT",  # never APPROVE or REQUEST_CHANGES, the bot only comments
+                "body": body,
+                "comments": comments,
+            },
+        )
+    res.raise_for_status()
+    return res.json()["id"]

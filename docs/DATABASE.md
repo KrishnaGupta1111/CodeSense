@@ -101,7 +101,8 @@ One row per review run. The dashboard polls this row for progress.
 - `tokens_used` lets us check the ~25K–45K token target from the PRD.
 - **Unique `(repository_id, pr_number, head_sha)`:** the same commit isn't reviewed twice. This protects against duplicate
   webhook deliveries and double clicks. A new push gives a new `head_sha`, so it gets a new review.
-- `github_review_id` is filled once the findings are posted to the PR. The column is added in Step 6.
+- `github_review_id` is GitHub's id of the posted PR review (Step 6), used for the dashboard's "View on GitHub" link.
+  It stays null if nothing was posted (nothing reviewable, or GitHub refused it).
 
 ### `findings` (Step 3)
 One row per issue found. The fields match the Pydantic `Finding` model that every agent returns. `agent` records which
