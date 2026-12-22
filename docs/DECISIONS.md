@@ -1,6 +1,6 @@
 # Decisions — CodeSense
 
-**Last updated:** 2026-12-22
+**Last updated:** 2026-12-23
 Each record answers: **what we chose, over what, why, and what we gave up.**
 The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a record whenever a real decision is made (template at the end).
 
@@ -56,6 +56,8 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-48 | No search tool for small pull requests | Cost |
 | D-49 | One GitHub review with inline comments, posted automatically | Integration |
 | D-50 | Fixes as normal code blocks, not one-click suggestions | Integration |
+| D-51 | Webhooks verified with HMAC on the raw body | Security |
+| D-52 | Webhook and dashboard button share one function | Integration |
 
 ---
 
@@ -462,6 +464,26 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Why:** a suggestion replaces exactly the commented line. Our fixes are often a whole function, so one click would
   leave broken code in the PR.
 - **Gave up:** the author copies the fix by hand.
+
+## Automatic reviews (Step 7)
+
+### D-51 · Webhooks verified with HMAC on the raw body
+- **Chose:** compute HMAC-SHA256 of the exact bytes received and compare it with `X-Hub-Signature-256` using
+  `hmac.compare_digest`, before parsing the JSON. The app doesn't start with an empty webhook secret.
+- **Over:** checking the sender's IP address, or a secret in the URL.
+- **Why:** the URL is public, so anyone can send a fake event and use up our Gemini quota. Parsing and re-writing the JSON
+  can change its bytes, and then the signature no longer matches. A normal `==` stops at the first wrong character, which
+  leaks timing information.
+- **Gave up:** nothing real; GitHub signs every delivery anyway.
+
+### D-52 · Webhook and dashboard button share one function
+- **Chose:** both call `create_review`, which returns the existing review if the commit already has one. We reply `202` and
+  run the review in the background. Only `opened` and `synchronize` are handled.
+- **Over:** a separate path for webhooks, or remembering delivery ids to spot repeats.
+- **Why:** the "one review per commit" rule (D-19) already covers repeated deliveries and a click at the same time as a
+  push. GitHub waits at most 10 seconds for a reply. The bot can't trigger itself, because comments are a different event.
+- **Gave up:** every push is reviewed in full, even several quick pushes in a row (incremental reviews are on the "later"
+  list). Webhooks sent while the backend is off are lost, unless redelivered from the GitHub App settings.
 
 ---
 

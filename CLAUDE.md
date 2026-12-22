@@ -208,6 +208,9 @@ MCP server, BYOK, deployment, CI, demo video.
   A failed post is logged and never fails the review.
 - Fixes on GitHub are normal code blocks, not one-click `suggestion` blocks: those replace only the commented line, and our
   fixes are often a whole function.
+- Webhook signature = HMAC-SHA256 over the raw body, checked with compare_digest before parsing; an empty secret stops the app.
+- Webhook and dashboard button share create_review: "one review per commit" also covers repeated deliveries. Only opened +
+  synchronize are handled, so the bot's own comments can't start a loop.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -297,4 +300,14 @@ MCP server, BYOK, deployment, CI, demo video.
   alembic check clean, lint + types OK. Live: review 49's saved findings posted on playground PR #3 by the bot
   (1 review, 3 inline comments, state COMMENTED). Browser-tested ✅ on PR #1 (README only):
   Review button -> bot posted "No problems found" by itself, 2 agents (testing skipped), 2,700 tokens, 13s.
-  **Pending:** commit, PR, merge.
+  Merged to main as PR #9. **Step 6 done.**
+- Step 7, branch `feat/pr-webhook-auto-review` written: webhooks.py (POST /webhooks/github: signature → event/action filter →
+  create_review → 202 → run_review in the background), create_review split out of start_review in reviews.py,
+  github_webhook_secret setting, README updated (smee command, layout). No migration.
+  Verified: webhooks 17/17, reviews 37/37, agent loop 15/15, search 23/23, login 16/16, repos 7/7, diff 15/15,
+  indexer 17/17, alembic check clean. Live: GitHub resent an old PR #3 push event → smee → signature ok → 202,
+  skipped because 184f204 already has a review.
+  Live-tested ✅ with a new playground PR #4, no clicks: webhook → review 81 → 4 inline comments in 24s, 9,480 tokens:
+  security high SQL injection (line 29), correctness medium divide by zero (33), testing low missing tests (27, 32).
+  Known weakness: the Testing agent often suggests an empty test (`pass`), on PR #3 and twice on PR #4.
+  **Pending:** commit, PR, merge → Step 7 and the prototype done.

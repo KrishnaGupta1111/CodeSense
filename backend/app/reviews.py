@@ -37,6 +37,19 @@ async def start_review(
     except httpx.HTTPError as e:
         raise github_error(e)
 
+    review, is_new = await create_review(db, pr, installation_id, trigger="manual", user_id=session.user_id)
+    if is_new:
+        # runs after the response is sent, the dashboard polls GET /reviews/{id} meanwhile
+        background_tasks.add_task(run_review, review.id)
+    else:
+        response.status_code = 200
+    return {"id": review.id, "status": review.status, "head_sha": review.head_sha}
+
+
+async def create_review(
+    db: AsyncSession, pr: dict, installation_id: int, trigger: str, user_id: int | None = None
+) -> tuple[Review, bool]:
+    # used by the dashboard button and the webhook. False means this commit already has a review, so don't run it
     gh_repo = pr["base"]["repo"]
     repository = await db.scalar(select(Repository).where(Repository.github_repo_id == gh_repo["id"]))
     if repository is None:
@@ -51,7 +64,7 @@ async def start_review(
     review = await db.scalar(
         select(Review).where(
             Review.repository_id == repository.id,
-            Review.pr_number == number,
+            Review.pr_number == pr["number"],
             Review.head_sha == head_sha,
         )
     )
@@ -59,16 +72,16 @@ async def start_review(
     # this commit was already reviewed (or is being reviewed), return that one
     if review is not None and review.status != "failed":
         await db.commit()
-        response.status_code = 200
-        return {"id": review.id, "status": review.status, "head_sha": review.head_sha}
+        return review, False
 
     if review is None:
         review = Review(
             repository_id=repository.id,
-            pr_number=number,
+            pr_number=pr["number"],
             pr_title=pr["title"],
             head_sha=head_sha,
-            triggered_by_user_id=session.user_id,
+            trigger=trigger,
+            triggered_by_user_id=user_id,
         )
         db.add(review)
     else:
@@ -79,10 +92,7 @@ async def start_review(
         review.created_at = datetime.now(timezone.utc)
         review.completed_at = None
     await db.commit()
-
-    # runs after the response is sent, the dashboard polls GET /reviews/{id} meanwhile
-    background_tasks.add_task(run_review, review.id)
-    return {"id": review.id, "status": review.status, "head_sha": review.head_sha}
+    return review, True
 
 
 @router.get("/reviews/{review_id}")

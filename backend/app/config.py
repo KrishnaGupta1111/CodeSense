@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # .env is in the project root, two folders up from this file
@@ -17,6 +18,8 @@ class Settings(BaseSettings):
     # used by the app itself (bot) to read code, see github.py
     github_app_id: str
     github_private_key_path: str
+    # proves a webhook really comes from github. must not be empty, or anyone could sign a fake one
+    github_webhook_secret: str = Field(min_length=1)
 
     gemini_api_key: str
     gemini_model: str
