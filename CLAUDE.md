@@ -190,9 +190,19 @@ MCP server, BYOK, deployment, CI, demo video.
   function added below another doesn't mark that one as changed.
 - RAG never fails a review: indexing + retrieval run in their own DB session in try/except; on error the review is diff-only.
 - Agents run in parallel in one LangGraph run (operator.add reducers join findings + tokens); one failing agent fails the
-  whole review (retry exists) instead of showing a "completed" review with an agent missing.
+  whole review (retry exists) instead of showing a "completed" review with an agent missing. Each Gemini call makes up to
+  5 attempts with backoff (max_retries=5 = attempts in total, the client's default; 2 made 503s fail reviews).
 - Shared system prompt + PR text first, each agent's task last: same prefix for all 3 calls (cacheable), rules in one place.
 - Testing agent is skipped when no .py/.js/.jsx/.ts/.tsx file is in the diff (router rule, no LLM).
+- Own agent loop with the final answer as a tool (SearchCodebase + SubmitFindings, tool_choice "any", only SubmitFindings
+  after 3 searches) over loop + extra structured-output call or LangGraph's prebuilt ReAct agent: no-search agents still
+  finish in 1 call, and the 3-search limit is explicit. Searches go back to the model as plain chat text, not
+  function-call/function-response messages: Flash Lite fake-503s on a forced tool call after function-call history
+  (measured 2/6 ok vs 6/6 for the plain-text version).
+- search_codebase returns only chunks the agent doesn't have yet (max 5 / ~3K tokens per search), own DB session per
+  search (agents run in parallel), a failed search returns nothing instead of failing the review.
+- No search tool when fewer than 5 lines of code are added: each search round re-sends the whole prompt
+  (live test: ~4.7K → ~15.5K tokens with searches).
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -260,4 +270,18 @@ MCP server, BYOK, deployment, CI, demo video.
   require_admin auth.py:2, testing medium "missing test for ban_user"; 4.5K tokens, 7s.
   Browser-tested ✅ on PR #3: 5 raw → 3 findings (both correctness findings merged into security's), security high
   require_admin (auth.py:2) + security high ban_user (users.py:30) + testing medium missing ban_user test; 4,675 tokens, 12s.
-  **Pending:** commit, PR, merge.
+  Merged to main as PR #7.
+- Step 5 part 2, branch `feat/agentic-codebase-search` written: reviewer.py agent loop (SearchCodebase + SubmitFindings
+  Pydantic tools, bind_tools, ToolMessage, MAX_SEARCHES=3, search instructions only when the tool is given),
+  search.py search_new_code (skips seen chunks, 5 chunks / 3K tokens), graph.py can_search (≥5 added code lines) +
+  make_search (per-agent seen set, own session, errors → []). No new files or libraries.
+  Verified: agent loop 14/14 (scripted fake LLM), reviews 23/23, search 23/23, login 16/16, repos 7/7, diff 15/15,
+  indexer 17/17. Live on PR #3 (after one Gemini 503 retry): security searched "callers of require_admin",
+  correctness "require_admin", testing "test_ban_user"/"test_delete_user"; same 3 correct findings, 15.5K tokens, 14s.
+  First browser test failed on a Gemini 503 in the testing agent's last call (dashboard showed the "busy" message);
+  max_retries 2 → 5. Failed again → probes showed it's not load: turn after a search 2/6 ok vs first turn 6/6, tiny calls
+  fine. Cause: forced tool_choice + function-call history. Fix: search history as plain text → 4/4 runs, 14/14 calls ok.
+  Agent loop 15/15. Browser-tested ✅ on PR #3: all 3 agents searched (2–3 times each), no failures; security high
+  require_admin + security high ban_user + testing medium missing ban_user test; 21,239 tokens.
+  Page showed "took 5280s": a retried review kept its first created_at → retry now resets created_at (reviews 24/24).
+  **Pending:** commit, PR, merge → Step 5 done.

@@ -1,6 +1,6 @@
 # Architecture — CodeSense
 
-**Status:** Prototype design · **Last updated:** 2026-12-12
+**Status:** Prototype design · **Last updated:** 2026-12-21
 See [PRD.md](PRD.md) for what we're building and why. This doc explains **how**.
 
 ## 1. Overview
@@ -117,17 +117,19 @@ flowchart LR
 ### Nodes
 - **`prepare_context`** (no LLM): filters files, builds the diff within the budget, and runs RAG **once** so all agents share it.
 - **`choose_agents`** (router, no LLM): picks which agents run from the risk-tier rules below.
-- **Agents** (LLM): same shared prompt, with each agent's task added at the end (cache-friendly). Each returns a Pydantic
-  `list[Finding]`. Part 2 of Step 5 gives each a `search_codebase(query)` tool, **max 3 calls**.
+- **Agents** (LLM): same shared prompt, with each agent's task added at the end (cache-friendly). Each runs a small
+  agent loop with two tools: `SearchCodebase(query)` (hybrid search, only code it doesn't have yet, **max 3 calls**) and
+  `SubmitFindings(findings)`, which ends the loop with a Pydantic `list[Finding]`. Every turn must call one of the two.
 - **`merge_results`** (no LLM): merges the lists, removes duplicates (same file and same line, or nearby line with a
   similar title; a missing test never duplicates a bug) and sorts high → low.
 
 ### Rule-based risk tiers (Step 5, no LLM)
 | Condition | Effect |
 |---|---|
-| Small or docs-only PR | Agents run **without** the search tool |
+| Fewer than 5 added lines of code (small or docs-only PR) | Agents run **without** the search tool |
 | No code files changed | **Skip** the Testing agent |
-| Sensitive files changed (auth, DB, config) | **Always** run Security |
+| Anything reviewable changed | **Always** run Security and Correctness |
+| Nothing reviewable (only lockfiles, images…) | No agent runs |
 
 ## 5. RAG pipeline
 

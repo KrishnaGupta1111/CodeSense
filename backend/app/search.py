@@ -15,6 +15,10 @@ CANDIDATES = 20  # results taken from each search before merging
 CONTEXT_TOKEN_BUDGET = 8_000
 MAX_CONTEXT_CHUNKS = 10
 
+# what one search_codebase call from an agent can add
+SEARCH_TOKEN_BUDGET = 3_000
+MAX_SEARCH_CHUNKS = 5
+
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
 # words found in almost any code, searching for them finds nothing useful
 COMMON_WORDS = {word.lower() for word in keyword.kwlist} | {
@@ -78,6 +82,25 @@ async def search_code(db: AsyncSession, repository_id: int, query: str, limit: i
     keyword_hits = await keyword_search(db, repository_id, words, CANDIDATES) if words else []
     vector_hits = await vector_search(db, repository_id, query, CANDIDATES)
     return rrf_merge(keyword_hits, vector_hits)[:limit]
+
+
+async def search_new_code(
+    db: AsyncSession, repository_id: int, query: str, seen_ids: set[int]
+) -> list[CodeChunk]:
+    # the agent's search tool: only chunks it doesn't have yet, so a search never repeats context
+    picked = []
+    used_tokens = 0
+    for chunk in await search_code(db, repository_id, query, limit=MAX_SEARCH_CHUNKS * 2):
+        if chunk.id in seen_ids:
+            continue
+        cost = estimate_tokens(chunk.content)
+        if used_tokens + cost > SEARCH_TOKEN_BUDGET:
+            continue
+        picked.append(chunk)
+        used_tokens += cost
+        if len(picked) == MAX_SEARCH_CHUNKS:
+            break
+    return picked
 
 
 async def find_related_code(

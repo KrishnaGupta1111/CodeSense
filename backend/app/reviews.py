@@ -70,9 +70,11 @@ async def start_review(
         )
         db.add(review)
     else:
-        # the last try failed (e.g. gemini rate limit), so run it again
+        # the last try failed (e.g. gemini rate limit), so run it again.
+        # new start time too, or the dashboard counts the time since the first try
         review.status = "pending"
         review.error = None
+        review.created_at = datetime.now(timezone.utc)
         review.completed_at = None
     await db.commit()
 
