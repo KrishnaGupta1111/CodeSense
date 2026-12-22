@@ -10,15 +10,17 @@ from app.diff import PreparedDiff, prepare_diff
 from app.github import get_installation_token, list_pull_files
 from app.indexer import LANGUAGES, index_repository
 from app.models import CodeChunk, Repository
-from app.reviewer import Agent, Finding, review_diff
-from app.search import find_related_code
+from app.reviewer import Agent, Finding, SearchFunction, review_diff
+from app.search import find_related_code, search_new_code
 
 logger = logging.getLogger(__name__)
 
 AGENTS: list[Agent] = ["security", "correctness", "testing"]
+CODE_EXTENSIONS = tuple(LANGUAGES)
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 NEARBY_LINES = 3  # two agents often point at lines next to each other for the same problem
 SIMILAR_TITLE = 0.6
+SMALL_PR_LINES = 5  # fewer added lines of code than this: the related code is enough, no search tool
 
 
 class AgentFinding(Finding):
@@ -35,6 +37,7 @@ class ReviewState(TypedDict):
     # set by prepare_context
     diff: PreparedDiff
     related: list[CodeChunk]
+    can_search: bool
     # every agent adds to these. operator.add joins the lists (and sums the tokens) instead of overwriting
     findings: Annotated[list[AgentFinding], operator.add]
     tokens: Annotated[int, operator.add]
@@ -59,7 +62,14 @@ async def prepare_context(state: ReviewState) -> dict:
             len(related),
             ", ".join(f"{chunk.file_path}:{chunk.symbol_name}" for chunk in related),
         )
-    return {"diff": diff, "related": related}
+
+    added_code_lines = sum(
+        line.startswith("+")
+        for file in files
+        if file["filename"] in diff.included and file["filename"].endswith(CODE_EXTENSIONS)
+        for line in file.get("patch", "").splitlines()
+    )
+    return {"diff": diff, "related": related, "can_search": added_code_lines >= SMALL_PR_LINES}
 
 
 async def get_related_code(repository_id: int, files: list[dict], diff: PreparedDiff, pr_title: str) -> list[CodeChunk]:
@@ -82,13 +92,34 @@ def choose_agents(state: ReviewState) -> list[str]:
 
     agents = ["security", "correctness"]
     # docs or config only: no code, so nothing to test
-    if any(path.endswith(tuple(LANGUAGES)) for path in diff.included):
+    if any(path.endswith(CODE_EXTENSIONS) for path in diff.included):
         agents.append("testing")
     return agents
 
 
+def make_search(repository_id: int, related: list[CodeChunk]) -> SearchFunction:
+    # one per agent: remembers what the agent has already seen, so results are always new code
+    seen_ids = {chunk.id for chunk in related}
+
+    async def search(query: str) -> list[CodeChunk]:
+        # like the rest of rag, a failed search must not fail the review. the agent just gets nothing
+        try:
+            async with SessionLocal() as db:  # own session: the agents search in parallel
+                chunks = await search_new_code(db, repository_id, query, seen_ids)
+        except Exception:
+            logger.exception("search_codebase failed for %r", query)
+            return []
+        seen_ids.update(chunk.id for chunk in chunks)
+        return chunks
+
+    return search
+
+
 async def run_agent(agent: Agent, state: ReviewState) -> dict:
-    findings, tokens = await review_diff(agent, state["pr_title"], state["diff"].text, state["related"])
+    search = make_search(state["repository_id"], state["related"]) if state["can_search"] else None
+    findings, tokens = await review_diff(
+        agent, state["pr_title"], state["diff"].text, state["related"], search
+    )
     logger.info("%s agent: %d findings, %d tokens", agent, len(findings), tokens)
     return {
         "findings": [AgentFinding(agent=agent, **f.model_dump()) for f in findings],

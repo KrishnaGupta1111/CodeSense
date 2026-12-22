@@ -1,6 +1,6 @@
 # Decisions — CodeSense
 
-**Last updated:** 2026-12-20
+**Last updated:** 2026-12-21
 Each record answers: **what we chose, over what, why, and what we gave up.**
 The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a record whenever a real decision is made (template at the end).
 
@@ -51,6 +51,9 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-43 | Shared prompt first, the agent's task last | Cost |
 | D-44 | merge_results rules for duplicates | Agents |
 | D-45 | Skip the Testing agent when no code changed | Cost |
+| D-46 | Our own agent loop, with the final answer as a tool | Agents |
+| D-47 | The search tool only returns code the agent doesn't have yet | RAG |
+| D-48 | No search tool for small pull requests | Cost |
 
 ---
 
@@ -377,7 +380,9 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Over:** calling the agents one after another, or saving partial results when an agent fails.
 - **Why:** parallel calls keep a review at about the time of one call (~7–9s instead of ~25s). A review marked "completed"
   with one agent silently missing would be misleading; retry already exists (D-35).
-- **Gave up:** a review with 3 calls fails a bit more often than one with 1 call (each call already retries twice).
+- **Gave up:** a review with several calls fails more often than one with 1 call. To soften that, each call makes up to
+  5 attempts with backoff (~1, 2, 4, 8s), the Gemini client's default. We had set `max_retries=2`, which meant only
+  2 attempts, and a live review failed on one 503 "high demand" at its last call.
 
 ### D-43 · Shared prompt first, the agent's task last
 - **Chose:** all agents get the same system prompt (diff format, related code, rules) and the same PR text. Each agent's
@@ -403,6 +408,39 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Over:** always running all 3 agents, or letting an LLM decide.
 - **Why:** docs or config changes have nothing to test; one less call saves tokens and free-tier requests.
 - **Gave up:** nothing real; tests for config are rare.
+
+### D-46 · Our own agent loop, with the final answer as a tool
+- **Chose:** each agent gets two tools: `SearchCodebase(query)` and `SubmitFindings(findings)`. Every turn it must call
+  one of them (`tool_choice="any"`). We run the searches and send the results back as tool messages. After 3 searches
+  only `SubmitFindings` is allowed. The loop is about 30 lines in `reviewer.py`.
+- **Over:** (a) a tool loop followed by one more call with structured output; (b) LangGraph's prebuilt ReAct agent.
+- **Why:** an agent that doesn't need to search finishes in 1 call, like before, while (a) and (b)'s structured answer
+  always cost one extra call that re-sends the whole prompt. Writing the loop ourselves keeps the limit (max 3
+  searches) explicit and easy to explain.
+- **Gave up:** findings come back as tool arguments instead of Gemini's JSON schema mode. They are still validated by
+  the same Pydantic model, and an invalid answer fails the review (retry exists).
+- **Found while testing:** reviews kept failing with Gemini "503 high demand", always on a call after a search. Sending
+  the same requests repeatedly showed: the first turn 6/6 ok, the turn after a search only 2/6, failing in under 1.5s,
+  so not real load. Gemini Flash Lite fails when a forced tool call (`tool_choice="any"`) follows function-call history.
+  Fix: searches go back into the chat as plain text ("I searched for: …" + "Results for …") instead of function-call and
+  function-response messages. After the fix: 4/4 agent runs and 14/14 calls ok. Same information for the model, and the
+  forced choice still works.
+
+### D-47 · The search tool only returns code the agent doesn't have yet
+- **Chose:** `search_codebase` runs the same hybrid search as Step 4 and returns up to 5 chunks / ~3K tokens per call,
+  skipping chunks already in the agent's related code or earlier results. Each search opens its own DB session.
+  A failed search returns nothing instead of failing the review.
+- **Over:** returning the top results as they are.
+- **Why:** repeating code the agent already has wastes tokens and teaches it nothing. The agents search in parallel, and
+  one database session can't be used by two tasks at once.
+- **Gave up:** a repeated search gets "Nothing new found" even if an older result is the best match.
+
+### D-48 · No search tool for small pull requests
+- **Chose:** if fewer than 5 lines of code are added, agents run without `search_codebase` (rule, no LLM).
+- **Over:** always giving the tool.
+- **Why:** for a tiny change the related code is enough, and each search round re-sends the whole prompt. In the live
+  test, searching raised a review from ~4.7K to ~15.5K tokens.
+- **Gave up:** a one-line change that breaks something far away can only be caught through the related code.
 
 ---
 
