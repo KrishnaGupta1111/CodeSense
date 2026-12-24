@@ -213,6 +213,9 @@ MCP server, BYOK, deployment, CI, demo video.
   synchronize are handled, so the bot's own comments can't start a loop.
 - Prompt changes are measured over several runs, before and after. The Testing prompt went from 3/11 to 24/24 real tests, and
   removing a line that looked useless dropped it to 5/10.
+- Dashboard redesign: light, white cards, blue gradient header, 15px text (the user rejected a dark, dense first version). Color only
+  means severity (agents get icons). TanStack Query for API data, our own components on Radix (shadcn/ui style), three small charts
+  of our own, no chart or animation library. Home page numbers are computed in the browser from `GET /reviews` (newest 200). Third agent stays Testing; no "verified" badges, there is no verifier.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -316,4 +319,16 @@ MCP server, BYOK, deployment, CI, demo video.
 - Branch `fix/empty-suggested-tests` written: reviewer.py Testing task + suggested_fix description only. Measured on playground
   PRs #3/#4, 4 runs each per version (numbers in D-53): empty tests 8/11 → 0/24. Still open: tests don't check that a
   non-admin is blocked. Free tier: running agents back to back hits 429 (15 requests/min). Agent loop 15/15, reviews 37/37.
-  **Pending:** commit, PR, merge. Then: evals (recommended, needs the user's OK).
+  Merged to main as PR #11.
+- **Dashboard redesign (approved 2026-12-24, before evals), one PR each, in order:**
+  1. `feat/dashboard-design-system`: new look for all pages, overview home page with stats and charts, reviews list, `GET /reviews`
+  2. `feat/review-workspace`: `GET /reviews/{id}/files` (diff at the reviewed commit, skipped files + why) + diff with inline findings
+     (react-diff-view, check it with React 19 first), unified/split, J/K keys
+  3. `feat/agent-run-tracking`: new table with each agent's status, time, tokens, searches + agent panel (old reviews: "not recorded")
+  4. `feat/command-palette`: Ctrl+K, final polish
+  Agents' prompts and logic don't change. After this: evals.
+- Branch `feat/dashboard-design-system` written. Backend: only `GET /reviews` in reviews.py (no migration). Frontend: app-shell.tsx
+  (decides sign-in / backend down / app), sidebar, hero.tsx, overview/, charts/, review/, ui/, lib/queries.ts, lib/stats.ts; new
+  routes /reviews and /repos. Failed reviews can be retried from the review page. First version (dark) was rejected by the user,
+  redone from their reference screenshots. Verified: reviews 41/41, 21/21 browser checks against a fake API, no overflow on
+  phones, lint + types + build OK. Waiting for the user's test with real data.

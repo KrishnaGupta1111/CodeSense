@@ -25,6 +25,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows and [DATABASE.md](DATABASE.
 | GET | `/repos/{owner}/{repo}/pulls` | 🔒 | Open PRs of a repo | 2 |
 | POST | `/repos/{owner}/{repo}/pulls/{number}/reviews` | 🔒 | Start a review | 3 |
 | GET | `/repos/{owner}/{repo}/pulls/{number}/reviews` | 🔒 | Review history for a PR | later |
+| GET | `/reviews` | 🔒 | Review history of all visible repos, with finding counts | dashboard |
 | GET | `/reviews/{review_id}` | 🔒 | Review status + findings (polled) | 3 |
 | POST | `/webhooks/github` | HMAC | GitHub webhook receiver | 7 |
 
@@ -104,6 +105,17 @@ Starts a review of the PR's **current head commit** in a background task.
 ### `GET /repos/{owner}/{repo}/pulls/{number}/reviews` 🔒 (later)
 Review history for the PR, newest first. Returns `id`, `status`, `head_sha`, `trigger`, `created_at` and `completed_at`, without findings.
 Not built yet: the dashboard only needs each PR's `latest_review`, which `GET /repos/{owner}/{repo}/pulls` already returns.
+
+### `GET /reviews` 🔒
+The newest 200 reviews in repos the user can see on GitHub right now, newest first. Counts instead of the findings themselves.
+```json
+[
+  { "id": 7, "repo": "octocat/shop-api", "pr_number": 42, "pr_title": "Add user search", "trigger": "webhook",
+    "status": "completed", "created_at": "2026-12-13T10:01:00Z", "completed_at": "2026-12-13T10:01:48Z",
+    "severities": { "high": 1, "medium": 0, "low": 2 },
+    "agents": { "security": 1, "correctness": 1, "testing": 1 } }
+]
+```
 
 ### `GET /reviews/{review_id}` 🔒
 The dashboard **polls** this every few seconds until `status` is `completed` or `failed`.

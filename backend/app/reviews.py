@@ -5,19 +5,21 @@ from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from langchain_core.exceptions import ModelAPIError, ModelConnectionError, ModelRateLimitError, ModelTimeoutError
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_session
 from app.db import SessionLocal, get_db
 from app.diff import PreparedDiff
-from app.github import create_pull_review, get_installation_token, get_pull, get_repo, get_repo_installation_id
+from app.github import create_pull_review, get_installation_token, get_pull, get_repo, get_repo_installation_id, list_user_repos
 from app.graph import SEVERITY_ORDER, AgentFinding, review_graph
 from app.models import Finding, Repository, Review, UserSession
 from app.repos import github_error
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["reviews"])
+
+HISTORY_LIMIT = 200  # no paging yet, plenty for the dashboard
 
 
 @router.post("/repos/{owner}/{repo}/pulls/{number}/reviews", status_code=202)
@@ -93,6 +95,50 @@ async def create_review(
         review.completed_at = None
     await db.commit()
     return review, True
+
+
+@router.get("/reviews")
+async def get_reviews(session: UserSession = Depends(get_current_session), db: AsyncSession = Depends(get_db)):
+    # only reviews of repos the user can see on github right now
+    try:
+        repos = await list_user_repos(session.github_access_token)
+    except httpx.HTTPError as e:
+        raise github_error(e)
+
+    rows = await db.execute(
+        select(Review, Repository.full_name)
+        .join(Repository)
+        .where(Repository.github_repo_id.in_([repo["id"] for repo in repos]))
+        .order_by(Review.created_at.desc())
+        .limit(HISTORY_LIMIT)
+    )
+    reviews = [
+        {
+            "id": review.id,
+            "repo": full_name,
+            "pr_number": review.pr_number,
+            "pr_title": review.pr_title,
+            "trigger": review.trigger,
+            "status": review.status,
+            "created_at": review.created_at,
+            "completed_at": review.completed_at,
+            "severities": {"high": 0, "medium": 0, "low": 0},
+            "agents": {"security": 0, "correctness": 0, "testing": 0},
+        }
+        for review, full_name in rows
+    ]
+
+    # one query for all the counts instead of one per review
+    by_id = {review["id"]: review for review in reviews}
+    counts = await db.execute(
+        select(Finding.review_id, Finding.severity, Finding.agent, func.count())
+        .where(Finding.review_id.in_(by_id))
+        .group_by(Finding.review_id, Finding.severity, Finding.agent)
+    )
+    for review_id, severity, agent, count in counts:
+        by_id[review_id]["severities"][severity] += count
+        by_id[review_id]["agents"][agent] += count
+    return reviews
 
 
 @router.get("/reviews/{review_id}")
