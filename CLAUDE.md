@@ -211,6 +211,8 @@ MCP server, BYOK, deployment, CI, demo video.
 - Webhook signature = HMAC-SHA256 over the raw body, checked with compare_digest before parsing; an empty secret stops the app.
 - Webhook and dashboard button share create_review: "one review per commit" also covers repeated deliveries. Only opened +
   synchronize are handled, so the bot's own comments can't start a loop.
+- Prompt changes are measured over several runs, before and after. The Testing prompt went from 3/11 to 24/24 real tests, and
+  removing a line that looked useless dropped it to 5/10.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -310,4 +312,8 @@ MCP server, BYOK, deployment, CI, demo video.
   Live-tested ✅ with a new playground PR #4, no clicks: webhook → review 81 → 4 inline comments in 24s, 9,480 tokens:
   security high SQL injection (line 29), correctness medium divide by zero (33), testing low missing tests (27, 32).
   Known weakness: the Testing agent often suggests an empty test (`pass`), on PR #3 and twice on PR #4.
-  **Pending:** commit, PR, merge → Step 7 and the prototype done.
+  Merged to main as PR #10. **Step 7 done. The prototype is complete.**
+- Branch `fix/empty-suggested-tests` written: reviewer.py Testing task + suggested_fix description only. Measured on playground
+  PRs #3/#4, 4 runs each per version (numbers in D-53): empty tests 8/11 → 0/24. Still open: tests don't check that a
+  non-admin is blocked. Free tier: running agents back to back hits 429 (15 requests/min). Agent loop 15/15, reviews 37/37.
+  **Pending:** commit, PR, merge. Then: evals (recommended, needs the user's OK).

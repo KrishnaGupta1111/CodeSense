@@ -58,6 +58,7 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 | D-50 | Fixes as normal code blocks, not one-click suggestions | Integration |
 | D-51 | Webhooks verified with HMAC on the raw body | Security |
 | D-52 | Webhook and dashboard button share one function | Integration |
+| D-53 | Testing prompt chosen by measuring, not by reading one result | Agents |
 
 ---
 
@@ -484,6 +485,25 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
   push. GitHub waits at most 10 seconds for a reply. The bot can't trigger itself, because comments are a different event.
 - **Gave up:** every push is reviewed in full, even several quick pushes in a row (incremental reviews are on the "later"
   list). Webhooks sent while the backend is off are lost, unless redelivered from the GitHub App settings.
+
+## Improvements after the prototype
+
+### D-53 · Testing prompt chosen by measuring, not by reading one result
+- **Problem:** the Testing agent often suggested an empty test (`pass`).
+- **Chose:** the prompt asks for a complete test that calls the function and asserts the result, and says that similar
+  functions' permission checks must be tested too. Each version ran 4 times on playground PRs #3 and #4:
+
+  | Prompt | Tests with a real assertion |
+  |---|---|
+  | Old ("with a short test") | 3 of 11 |
+  | Complete test + "if the function needs a permission check…" | 7 of 8 |
+  | Complete test + "if similar functions check permissions…" (kept) | 24 of 24 (two rounds) |
+  | Complete test, no permission line | 5 of 10 |
+
+- **Why:** the permission line looked useless, because the tests still don't check that a non-admin is blocked (0 of 8).
+  Removing it halved the number of real tests, so it stays. One run per version would have hidden this.
+- **Gave up:** small sample: 2 PRs, one model. The suggested tests are not executed. The missing "non-admin is blocked"
+  test stays open; the Security agent reports the missing check itself.
 
 ---
 
