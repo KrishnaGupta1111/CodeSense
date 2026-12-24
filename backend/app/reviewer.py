@@ -72,12 +72,17 @@ Leave other bugs and missing tests to the other reviewers.""",
 - changes that break callers shown in the related code
 - obvious performance bugs, like a database query inside a loop
 Leave security issues and missing tests to the other reviewers.""",
+    # keep the line about permissions: without it only 5 of 10 suggested tests were real, with it 24 of 24
     "testing": """You are the testing reviewer. Only report:
 - added or changed functions with real logic that no test covers (a test counts if it is in the diff, \
 the related code or your search results)
 - important edge cases the tests in this pull request miss
 - weak assertions, e.g. a test that only checks that no error was raised
-Report a missing test on the line where the untested function is defined, with a short test as suggested_fix.
+Report a missing test on the line where the untested function is defined. Its suggested_fix is a complete test, ready to \
+run: it calls that function and asserts the result or effect, with a fake database or mock where one is needed. \
+A placeholder (pass, or a comment saying what to test) is useless to the author.
+If similar functions in the related code check permissions, the test must also show that a user without permission is \
+blocked, even when the new function has no such check yet.
 Severity: usually low; medium for untested auth checks or code that changes data.
 Don't ask for tests of trivial code (simple getters, constants, config).
 Never report a bug or security problem yourself, even an obvious one: the other reviewers report those. \
@@ -91,7 +96,7 @@ class Finding(BaseModel):
     severity: Literal["high", "medium", "low"]
     title: str = Field(description="short summary of the problem")
     explanation: str = Field(description="why it is a problem, 1 to 3 sentences")
-    suggested_fix: str = Field(description="corrected code, or an empty string")
+    suggested_fix: str = Field(description="corrected code (for a missing test: the full test), or an empty string")
 
 
 # the two tools. the model only sends their arguments, review_diff does the work.
