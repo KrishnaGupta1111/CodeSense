@@ -40,6 +40,20 @@ export type Finding = {
   suggested_fix: string;
 };
 
+// one row of the review history, with counts instead of the findings
+export type ReviewSummary = {
+  id: number;
+  repo: string;
+  pr_number: number;
+  pr_title: string;
+  trigger: string;
+  status: ReviewStatus;
+  created_at: string;
+  completed_at: string | null;
+  severities: Record<Severity, number>;
+  agents: Record<Agent, number>;
+};
+
 export type Review = {
   id: number;
   repo: string;
@@ -55,3 +69,32 @@ export type Review = {
   completed_at: string | null;
   findings: Finding[];
 };
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(path: string, method: "GET" | "POST" = "GET"): Promise<T> {
+  // credentials: "include" sends the session cookie along with the request
+  const res = await fetch(`${API_URL}${path}`, { method, credentials: "include" });
+  if (!res.ok) {
+    // fastapi puts the message in "detail"
+    const body = await res.json().catch(() => null);
+    throw new ApiError(res.status, typeof body?.detail === "string" ? body.detail : "Something went wrong");
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+export const getMe = () => request<User>("/me");
+export const signOut = () => request<void>("/auth/logout", "POST");
+export const getRepos = () => request<Repo[]>("/repos");
+export const getPulls = (repo: string) => request<PullRequest[]>(`/repos/${repo}/pulls`);
+export const getReviews = () => request<ReviewSummary[]>("/reviews");
+export const getReview = (id: string) => request<Review>(`/reviews/${id}`);
+export const startReview = (repo: string, prNumber: number) =>
+  request<{ id: number; status: ReviewStatus; head_sha: string }>(`/repos/${repo}/pulls/${prNumber}/reviews`, "POST");

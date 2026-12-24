@@ -505,6 +505,42 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Gave up:** small sample: 2 PRs, one model. The suggested tests are not executed. The missing "non-admin is blocked"
   test stays open; the Security agent reports the missing check itself.
 
+## Dashboard redesign
+
+### D-54 · Light, card-based design where color has one meaning
+- **Chose:** a light page with white cards, one blue gradient header per page, 15px text and big numbers. All colors are tokens in
+  `globals.css`. Red, amber and light blue only mean severity, blue means links and the main action, and the agents get icons
+  instead of colors.
+- **Over:** a first version that was near-black, dense (13px) and had no numbers on the home page.
+- **Why:** the dark version was correct but dull and hard to read. On a review page the reader looks for the serious problems
+  first; if agents were colored too, red could mean "high" or "security". Text meets the 4.5:1 contrast ratio, and the severity
+  colors were checked for color blindness.
+- **Gave up:** a dark theme for now. The colors are all tokens, so it can be added later.
+
+### D-55 · TanStack Query for API data
+- **Chose:** TanStack Query, with all requests in `lib/api.ts` and all hooks in `lib/queries.ts`.
+- **Over:** `useEffect` + `useState` + timers in every component.
+- **Why:** the sidebar and the page need the same data (one request, shared cache), reviews need polling, and an expired
+  session on any request has to show the sign-in page. By hand that is the same code in every component.
+- **Gave up:** one more dependency to know.
+
+### D-56 · Radix primitives and small charts of our own, no chart or animation library
+- **Chose:** shadcn/ui's approach: our own components in `components/ui/`, built on Radix where behavior is hard (menu, dialog),
+  plus Lucide icons and Sonner toasts.
+- **Over:** a finished component library, Recharts, Framer Motion.
+- **Why:** Radix handles keyboard and screen readers, and the look stays ours. The three charts (columns per day, severity gauge,
+  agent meters) are a few divs and one SVG path, and CSS covers the few animations we need.
+- **Gave up:** some components have to be written by hand.
+
+### D-57 · The dashboard computes its numbers from the review history
+- **Chose:** `GET /reviews` returns the newest 200 reviews with finding counts, and the browser adds them up per day, severity
+  and agent.
+- **Over:** a separate statistics endpoint.
+- **Why:** one request feeds the home page, the reviews list and the repo cards, and changing the time range is instant. Only
+  reviews of repos the user can see on GitHub right now are returned.
+- **Gave up:** with more than 200 reviews the 90-day numbers would be too low. Then the sums belong in SQL.
+- **Note:** review time is the median: one review whose old retry counted from the first try (5,280 s) would ruin an average.
+
 ---
 
 ## Template

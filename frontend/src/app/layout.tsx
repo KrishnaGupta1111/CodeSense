@@ -1,5 +1,10 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Suspense } from "react";
+
+import { AppShell, ShellFallback } from "@/components/app-shell";
+import { Providers } from "@/components/providers";
+
 import "./globals.css";
 
 const geistSans = Geist({
@@ -23,7 +28,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="flex min-h-full flex-col">
+        <Providers>
+          {/* the shell and pages read the url, which isn't known at build time */}
+          <Suspense fallback={<ShellFallback />}>
+            <AppShell>{children}</AppShell>
+          </Suspense>
+        </Providers>
+      </body>
     </html>
   );
 }
