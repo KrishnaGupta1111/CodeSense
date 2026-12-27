@@ -145,10 +145,21 @@ The dashboard **polls** this every few seconds until `status` is `completed` or 
       "explanation": "The `q` query parameter is formatted directly into the SQL string, so an attacker can run arbitrary SQL.",
       "suggested_fix": "cur.execute(\"SELECT * FROM users WHERE name = %s\", (q,))"
     }
+  ],
+  "agents": [
+    {
+      "agent": "security",
+      "status": "completed",
+      "searches": [{ "query": "callers of require_admin", "found": ["delete_user", "update_price"] }],
+      "findings_count": 2
+    }
   ]
 }
 ```
 `findings` is empty until the review is `completed`. They are sorted by severity (high → low).
+`agents` is updated while the review runs, always in the order security, correctness, testing. `status` is `pending`, `running`,
+`completed`, `failed`, `skipped` or `stopped`. `findings_count` can be higher than the agent's findings in the list, because a
+problem two agents found is listed once. It is empty for reviews from before this was saved.
 `github_review_id` is the PR review the bot posted, or `null` if nothing was posted.
 When `status` is `failed`, `error` holds a short message for the dashboard (the full error is only in the server log).
 

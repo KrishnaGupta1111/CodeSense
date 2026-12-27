@@ -221,6 +221,8 @@ MCP server, BYOK, deployment, CI, demo video.
   after a push; not saved: no copy of private code). react-diff-view + refractor 5 (3 has a known vulnerability).
 - One shared httpx client for GitHub (creating one costs ~0.3s and blocks the event loop) + `GET /reviews` may use a repo list up to
   60s old; `GET /repos` is always live. Home page data 1.5-1.8s -> 0.76s, refresh 0.02s for reviews (measured with a slow fake GitHub).
+- `agent_runs` table: each agent saves its own status, searches, tokens and times while it works (live on the dashboard, and evals need
+  them). A failed save never fails a review. Users see statuses and searches, not tokens or times.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -351,4 +353,14 @@ MCP server, BYOK, deployment, CI, demo video.
   Then made the dashboard load faster (D-60); all backend tests + 8 cache checks pass.
   Sign-in page: how-it-works.tsx ("How a review works", four small SVG drawings that follow the same `ban_user` example as the finding
   above them) and a big outlined "CodeSense" at the bottom (user's idea, inspired by Greptile and CodeRabbit). Browser checks + build pass.
-  Waiting for the user's OK, then commit.
+  Merged to main as PR #13.
+- Branch `feat/agent-run-tracking` written. Backend: models.AgentRun + migration 0006, save_run + agents_for in graph.py, review_diff
+  returns input and output tokens separately, `agents` in `GET /reviews/{id}`. Frontend: review/agent-runs.tsx (live while the review
+  runs, afterwards the searches are behind a "Show what they searched for" button). Prompts unchanged. Verified: reviews 59/59, webhooks
+  17/17, login 16/16, repos 7/7, diff 15/15, agent loop 15/15, search 23/23, indexer 17/17, repo cache 8/8, alembic check clean, one real
+  Gemini run on playground PR #3 (17.9K tokens, all 3 agents searched), browser checks + build pass.
+  User-tested ✅ on playground PR #5 (apply_discount: SQL injection, no admin check, no test): both security bugs + missing test found,
+  10,093 tokens. Two fixes from that test: Gemini sometimes writes a fix on one line with a literal `\n` (now turned into real new
+  lines, except inside quotes), and findings dropped as duplicates are logged.
+  For the evals: the crash when the product doesn't exist wasn't listed in 3 of 3 runs; "same line = same problem" may drop different
+  bugs on one line; the suggested test was broken (4 columns, 3 values, never calls the function).

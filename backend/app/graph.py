@@ -1,15 +1,17 @@
 import logging
 import operator
+from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
+from sqlalchemy import update
 
 from app.db import SessionLocal
 from app.diff import PreparedDiff, prepare_diff
 from app.github import get_installation_token, list_pull_files
 from app.indexer import LANGUAGES, index_repository
-from app.models import CodeChunk, Repository
+from app.models import AgentRun, CodeChunk, Repository
 from app.reviewer import Agent, Finding, SearchFunction, review_diff
 from app.search import find_related_code, search_new_code
 
@@ -29,6 +31,7 @@ class AgentFinding(Finding):
 
 class ReviewState(TypedDict):
     # input
+    review_id: int
     repository_id: int
     repo_full_name: str
     installation_id: int
@@ -69,6 +72,10 @@ async def prepare_context(state: ReviewState) -> dict:
         if file["filename"] in diff.included and file["filename"].endswith(CODE_EXTENSIONS)
         for line in file.get("patch", "").splitlines()
     )
+    for agent in AGENTS:
+        if agent not in agents_for(diff):
+            await save_run(state["review_id"], agent, status="skipped")
+
     return {"diff": diff, "related": related, "can_search": added_code_lines >= SMALL_PR_LINES}
 
 
@@ -85,45 +92,80 @@ async def get_related_code(repository_id: int, files: list[dict], diff: Prepared
         return []
 
 
-def choose_agents(state: ReviewState) -> list[str]:
-    diff = state["diff"]
+def agents_for(diff: PreparedDiff) -> list[Agent]:
     if not diff.included:  # every file was skipped (lockfiles, images...), nothing to review
-        return ["merge_results"]
+        return []
 
-    agents = ["security", "correctness"]
+    agents: list[Agent] = ["security", "correctness"]
     # docs or config only: no code, so nothing to test
     if any(path.endswith(CODE_EXTENSIONS) for path in diff.included):
         agents.append("testing")
     return agents
 
 
-def make_search(repository_id: int, related: list[CodeChunk]) -> SearchFunction:
+def choose_agents(state: ReviewState) -> list[str]:
+    return agents_for(state["diff"]) or ["merge_results"]
+
+
+async def save_run(review_id: int, agent: Agent, **values):
+    # only for the dashboard and evals, so a failed save is logged and the review goes on.
+    # own session: the agents run in parallel
+    try:
+        async with SessionLocal() as db:
+            await db.execute(
+                update(AgentRun).where(AgentRun.review_id == review_id, AgentRun.agent == agent).values(**values)
+            )
+            await db.commit()
+    except Exception:
+        logger.exception("could not save what the %s agent did", agent)
+
+
+def make_search(agent: Agent, state: ReviewState) -> SearchFunction:
     # one per agent: remembers what the agent has already seen, so results are always new code
-    seen_ids = {chunk.id for chunk in related}
+    seen_ids = {chunk.id for chunk in state["related"]}
+    searches = []
 
     async def search(query: str) -> list[CodeChunk]:
         # like the rest of rag, a failed search must not fail the review. the agent just gets nothing
         try:
             async with SessionLocal() as db:  # own session: the agents search in parallel
-                chunks = await search_new_code(db, repository_id, query, seen_ids)
+                chunks = await search_new_code(db, state["repository_id"], query, seen_ids)
         except Exception:
             logger.exception("search_codebase failed for %r", query)
-            return []
+            chunks = []
         seen_ids.update(chunk.id for chunk in chunks)
+        searches.append({"query": query, "found": [chunk.symbol_name for chunk in chunks]})
+        await save_run(state["review_id"], agent, searches=searches)
         return chunks
 
     return search
 
 
 async def run_agent(agent: Agent, state: ReviewState) -> dict:
-    search = make_search(state["repository_id"], state["related"]) if state["can_search"] else None
-    findings, tokens = await review_diff(
-        agent, state["pr_title"], state["diff"].text, state["related"], search
+    review_id = state["review_id"]
+    await save_run(review_id, agent, status="running", started_at=datetime.now(timezone.utc))
+    search = make_search(agent, state) if state["can_search"] else None
+    try:
+        findings, input_tokens, output_tokens = await review_diff(
+            agent, state["pr_title"], state["diff"].text, state["related"], search
+        )
+    except Exception:
+        await save_run(review_id, agent, status="failed", completed_at=datetime.now(timezone.utc))
+        raise  # one failed agent still fails the whole review
+
+    await save_run(
+        review_id,
+        agent,
+        status="completed",
+        findings_count=len(findings),
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        completed_at=datetime.now(timezone.utc),
     )
-    logger.info("%s agent: %d findings, %d tokens", agent, len(findings), tokens)
+    logger.info("%s agent: %d findings, %d tokens", agent, len(findings), input_tokens + output_tokens)
     return {
         "findings": [AgentFinding(agent=agent, **f.model_dump()) for f in findings],
-        "tokens": tokens,
+        "tokens": input_tokens + output_tokens,
     }
 
 
@@ -148,7 +190,9 @@ def merge_results(state: ReviewState) -> dict:
     )
     merged = []
     for finding in ordered:
-        if not any(is_duplicate(finding, kept) for kept in merged):
+        if any(is_duplicate(finding, kept) for kept in merged):
+            logger.info("dropped as duplicate: %s %s:%d %s", finding.agent, finding.file, finding.line, finding.title)
+        else:
             merged.append(finding)
     return {"merged": merged}
 
