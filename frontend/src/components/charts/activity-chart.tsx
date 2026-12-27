@@ -97,9 +97,9 @@ export function ActivityChart({ days }: { days: Day[] }) {
 
           <div className="mt-2 flex text-xs text-ink-faint">
             {days.map((day, i) => (
-              <span key={day.date.toISOString()} className="flex flex-1 justify-center whitespace-nowrap">
-                {/* zero width, so a label can be wider than its column */}
-                <span className="flex w-0 justify-center">
+              <span key={day.date.toISOString()} className="flex flex-1 justify-center whitespace-nowrap last:justify-end">
+                {/* zero width, so a label can be wider than its column. the last one ends at the edge of the chart */}
+                <span className={cn("flex w-0 justify-center", i === days.length - 1 && "justify-end")}>
                   {(days.length - 1 - i) % labelEvery === 0 && (i > 0 || labelEvery === 1) && dayLabel(day.date)}
                 </span>
               </span>

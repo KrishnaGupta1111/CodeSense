@@ -216,6 +216,11 @@ MCP server, BYOK, deployment, CI, demo video.
 - Dashboard redesign: light, white cards, blue gradient header, 15px text (the user rejected a dark, dense first version). Color only
   means severity (agents get icons). TanStack Query for API data, our own components on Radix (shadcn/ui style), three small charts
   of our own, no chart or animation library. Home page numbers are computed in the browser from `GET /reviews` (newest 200). Third agent stays Testing; no "verified" badges, there is no verifier.
+  Show only what helps the person using it: no tokens, durations or how a review was started (those stay in the DB and logs).
+- Review page diff = GitHub compare of the PR base with the reviewed commit, read live (not the PR's current files: findings would move
+  after a push; not saved: no copy of private code). react-diff-view + refractor 5 (3 has a known vulnerability).
+- One shared httpx client for GitHub (creating one costs ~0.3s and blocks the event loop) + `GET /reviews` may use a repo list up to
+  60s old; `GET /repos` is always live. Home page data 1.5-1.8s -> 0.76s, refresh 0.02s for reviews (measured with a slow fake GitHub).
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -331,4 +336,19 @@ MCP server, BYOK, deployment, CI, demo video.
   (decides sign-in / backend down / app), sidebar, hero.tsx, overview/, charts/, review/, ui/, lib/queries.ts, lib/stats.ts; new
   routes /reviews and /repos. Failed reviews can be retried from the review page. First version (dark) was rejected by the user,
   redone from their reference screenshots. Verified: reviews 41/41, 21/21 browser checks against a fake API, no overflow on
-  phones, lint + types + build OK. Waiting for the user's test with real data.
+  phones, lint + types + build OK. Merged to main as PR #12. Next: `feat/review-workspace`.
+- Branch `feat/review-workspace` written. Backend: `GET /reviews/{id}/files` + get_visible_review helper in reviews.py, compare_commits in
+  github.py, no migration. Frontend: review/workspace.tsx (findings + files list, J/K, unified/split), review/diff-file.tsx (diff with
+  findings under their line), lib/diff.ts, lib/highlight.ts. react-diff-view works with React 19. Verified: reviews 49/49, webhooks
+  17/17, login 16/16, repos 7/7, diff 15/15, agent loop 15/15, search 23/23, indexer 17/17, alembic check clean; diff checked on the
+  4 real reviews; browser checks on the new screen (real PR data) and the older pages pass, lint + types + build OK.
+  User tested it with the real login and didn't like the alignment and the logo -> polish: new logo (round, two commits with a branch
+  that turns into a check, app/icon.svg), one left edge per card and in the sidebar, findings shown like GitHub comments inside the file
+  card (each in its own box, light code blocks), white sidebar that fades into the header's blue at
+  the bottom, with an "Add another repo" button (fully blue sidebar and a blue card were
+  rejected), +/- signs, stripes in the empty half of split view. All browser checks + build pass again.
+  "Add another repo" opens our app's install page (CHOOSE_REPOS_URL, slug from NEXT_PUBLIC_GITHUB_APP).
+  Then made the dashboard load faster (D-60); all backend tests + 8 cache checks pass.
+  Sign-in page: how-it-works.tsx ("How a review works", four small SVG drawings that follow the same `ban_user` example as the finding
+  above them) and a big outlined "CodeSense" at the bottom (user's idea, inspired by Greptile and CodeRabbit). Browser checks + build pass.
+  Waiting for the user's OK, then commit.

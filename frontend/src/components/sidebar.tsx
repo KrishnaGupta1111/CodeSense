@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { GitHubMark, Logo } from "@/components/logo";
+import { buttonStyles } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -13,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { User } from "@/lib/api";
+import { CHOOSE_REPOS_URL, type User } from "@/lib/api";
 import { useRepos, useSignOut } from "@/lib/queries";
 import { cn } from "@/lib/utils";
 
@@ -26,17 +27,19 @@ const NAV = [
 export function Sidebar({ user }: { user: User }) {
   const pathname = usePathname();
   const repos = useRepos();
+  // these have their own link further down
+  const onRepo = repos.data?.some((repo) => pathname === `/repos/${repo.full_name}`);
 
   return (
     <div className="flex h-full flex-col">
-      <Link href="/" className="shrink-0 px-5 pt-5 pb-4">
+      <Link href="/" className="shrink-0 px-6 pt-6 pb-4">
         <Logo />
       </Link>
 
       <nav className="flex min-h-0 flex-1 flex-col gap-7 overflow-y-auto px-3 py-2">
         <div className="space-y-1">
           {NAV.map(({ href, label, icon: Icon }) => (
-            <NavLink key={href} href={href} active={pathname === href}>
+            <NavLink key={href} href={href} active={href === "/" ? pathname === href : pathname.startsWith(href) && !onRepo}>
               <Icon className="size-5" strokeWidth={1.75} />
               {label}
             </NavLink>
@@ -62,7 +65,12 @@ export function Sidebar({ user }: { user: User }) {
         </div>
       </nav>
 
-      <div className="border-t border-line p-3">
+      {/* the empty space on top is where the color fades in */}
+      <div className="bg-sky-fade space-y-2 px-3 pt-44 pb-3 text-white [@media(max-height:36rem)]:pt-16">
+        <a href={CHOOSE_REPOS_URL} target="_blank" rel="noreferrer" className={buttonStyles("light", "w-full")}>
+          <GitHubMark />
+          Add another repo
+        </a>
         <AccountMenu user={user} />
       </div>
     </div>
@@ -88,16 +96,16 @@ function AccountMenu({ user }: { user: User }) {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className="flex h-12 w-full items-center gap-3 rounded-xl px-2 text-left hover:bg-raised data-[state=open]:bg-raised">
+      <DropdownMenuTrigger className="flex h-12 w-full items-center gap-3 rounded-xl px-3 text-left hover:bg-white/10 focus-visible:outline-white data-[state=open]:bg-white/10">
         {user.avatar_url && (
           <Image src={user.avatar_url} alt="" width={32} height={32} className="rounded-full" />
         )}
         <span className="truncate font-medium">{user.login}</span>
-        <ChevronsUpDown className="ml-auto size-4 shrink-0 text-ink-faint" />
+        <ChevronsUpDown className="ml-auto size-4 shrink-0 text-[#cfe0ff]" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top">
         <DropdownMenuItem asChild>
-          <a href="https://github.com/settings/installations" target="_blank" rel="noreferrer">
+          <a href={CHOOSE_REPOS_URL} target="_blank" rel="noreferrer">
             <GitHubMark />
             Manage GitHub access
           </a>

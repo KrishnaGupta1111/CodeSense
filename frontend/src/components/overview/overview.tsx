@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, CloudOff, GitPullRequest, ShieldAlert, SearchCode, Timer, type LucideIcon } from "lucide-react";
+import { ArrowRight, CloudOff, GitPullRequest, ShieldAlert, SearchCode, ShieldCheck, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -16,9 +16,9 @@ import { Message } from "@/components/ui/message";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { ReviewSummary } from "@/lib/api";
-import { formatSeconds, greeting, plural, timeAgo } from "@/lib/format";
+import { greeting, plural, timeAgo } from "@/lib/format";
 import { useMe, useReviews } from "@/lib/queries";
-import { inLastDays, problemsPerDay, SEVERITIES, summarize } from "@/lib/stats";
+import { inLastDays, problemCount, problemsPerDay, SEVERITIES, summarize } from "@/lib/stats";
 import { cn } from "@/lib/utils";
 
 const RANGES = [
@@ -34,7 +34,7 @@ export function Overview() {
   return (
     <>
       <Hero
-        className="py-8 sm:p-10"
+        className="sm:py-10"
         title={
           <span className="sm:text-4xl">
             {greeting()}, {me.data?.login}
@@ -120,20 +120,21 @@ function LatestReview({ review }: { review: ReviewSummary }) {
 function Dashboard({ reviews }: { reviews: ReviewSummary[] }) {
   const [days, setDays] = useState(30);
   const shown = inLastDays(reviews, days);
-  const { severities, agents, problems, medianSeconds } = summarize(shown);
-  const automatic = shown.filter((review) => review.trigger === "webhook").length;
+  const { severities, agents, problems } = summarize(shown);
+  const pullRequests = new Set(shown.map((review) => `${review.repo}#${review.pr_number}`)).size;
+  const clean = shown.filter((review) => review.status === "completed" && problemCount(review.severities) === 0).length;
   const withHigh = shown.filter((review) => review.severities.high > 0).length;
 
   return (
     <>
-      <div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3 px-1">
+      <div className="mt-6 mb-4 flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xl font-semibold tracking-tight">Last {days} days</h2>
         <Segmented label="Time range" options={RANGES} value={days} onChange={setDays} />
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <Stat icon={GitPullRequest} label="Reviews" value={shown.length}>
-          {automatic} started by GitHub
+          of {plural(pullRequests, "pull request")}
         </Stat>
         <Stat icon={SearchCode} label="Problems found" value={problems}>
           {shown.length ? `${(problems / shown.length).toFixed(1)} per review` : "No reviews"}
@@ -141,8 +142,8 @@ function Dashboard({ reviews }: { reviews: ReviewSummary[] }) {
         <Stat icon={ShieldAlert} label="High severity" value={severities.high}>
           in {plural(withHigh, "review")}
         </Stat>
-        <Stat icon={Timer} label="Review time" value={medianSeconds === null ? "–" : formatSeconds(medianSeconds)}>
-          median, start to finish
+        <Stat icon={ShieldCheck} label="Clean reviews" value={clean}>
+          no problems found
         </Stat>
       </div>
 
@@ -176,16 +177,16 @@ function Dashboard({ reviews }: { reviews: ReviewSummary[] }) {
               View all
             </Link>
           </CardHeader>
-          <ul className="mt-3 divide-y divide-line border-t border-line">
+          <ul className="mt-5 divide-y divide-line border-t border-line">
             {reviews.slice(0, 5).map((review) => (
               <ReviewRow key={review.id} review={review} />
             ))}
           </ul>
         </Card>
 
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader title="Agents" description="Who found the problems" />
-          <div className="p-5 sm:p-6">
+          <div className="flex flex-1 flex-col justify-center p-5 sm:p-6">
             <AgentMeters counts={agents} />
           </div>
         </Card>

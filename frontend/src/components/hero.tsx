@@ -24,7 +24,7 @@ export function Hero({
   return (
     <header
       className={cn(
-        "bg-sky flex flex-col justify-between gap-6 rounded-3xl p-6 text-white sm:p-8 lg:flex-row lg:items-center",
+        "bg-sky flex flex-col justify-between gap-6 rounded-2xl p-6 text-white sm:p-8 lg:flex-row lg:items-center",
         className,
       )}
     >

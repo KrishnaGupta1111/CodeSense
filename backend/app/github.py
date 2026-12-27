@@ -10,6 +10,13 @@ AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 API_URL = "https://api.github.com"
 
+# one client for all api calls. creating one takes ~0.3s (it loads the ssl certificates) and blocks every other
+# request meanwhile. it also keeps connections open, which saves a handshake per call
+client = httpx.AsyncClient(timeout=10, limits=httpx.Limits(keepalive_expiry=30))
+
+# token -> (when we asked, repos). github needs ~0.7s to answer
+repo_cache: dict[str, tuple[float, list[dict]]] = {}
+
 
 class GitHubError(Exception):
     pass
@@ -45,54 +52,67 @@ async def exchange_code_for_token(code: str, redirect_uri: str) -> dict:
 
 
 async def get_github_user(token: str) -> dict:
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(f"{API_URL}/user", headers=github_headers(token))
+    res = await client.get(f"{API_URL}/user", headers=github_headers(token))
     res.raise_for_status()
     return res.json()
 
 
-async def list_user_repos(token: str) -> list[dict]:
+async def list_user_repos(token: str, max_age: int = 0) -> list[dict]:
+    # max_age: how many seconds old the answer may be. 0 always asks github
+    now = time.monotonic()
+    if token in repo_cache and now - repo_cache[token][0] < max_age:
+        return repo_cache[token][1]
+
     # with a user token, github only returns repos where our app is installed AND the user has access
     repos = []
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(f"{API_URL}/user/installations", headers=github_headers(token))
-        res.raise_for_status()
+    res = await client.get(f"{API_URL}/user/installations", headers=github_headers(token))
+    res.raise_for_status()
 
-        for installation in res.json()["installations"]:
-            res = await client.get(
-                f"{API_URL}/user/installations/{installation['id']}/repositories",
-                headers=github_headers(token),
-                params={"per_page": 100},  # enough for now, no paging yet
-            )
-            res.raise_for_status()
-            for repo in res.json()["repositories"]:
-                repos.append({**repo, "installation_id": installation["id"]})
+    for installation in res.json()["installations"]:
+        res = await client.get(
+            f"{API_URL}/user/installations/{installation['id']}/repositories",
+            headers=github_headers(token),
+            params={"per_page": 100},  # enough for now, no paging yet
+        )
+        res.raise_for_status()
+        for repo in res.json()["repositories"]:
+            repos.append({**repo, "installation_id": installation["id"]})
+
+    # forget old tokens, so this doesn't grow forever
+    for old in [t for t, (asked, _) in repo_cache.items() if now - asked > 3600]:
+        del repo_cache[old]
+    repo_cache[token] = (now, repos)
     return repos
 
 
 async def list_open_pulls(token: str, owner: str, repo: str) -> list[dict]:
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(
-            f"{API_URL}/repos/{owner}/{repo}/pulls",
-            headers=github_headers(token),
-            params={"state": "open", "per_page": 50},
-        )
+    res = await client.get(
+        f"{API_URL}/repos/{owner}/{repo}/pulls",
+        headers=github_headers(token),
+        params={"state": "open", "per_page": 50},
+    )
     res.raise_for_status()
     return res.json()
 
 
 async def get_repo(token: str, owner: str, repo: str) -> dict:
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(f"{API_URL}/repos/{owner}/{repo}", headers=github_headers(token))
+    res = await client.get(f"{API_URL}/repos/{owner}/{repo}", headers=github_headers(token))
     res.raise_for_status()
     return res.json()
 
 
 async def get_pull(token: str, owner: str, repo: str, number: int) -> dict:
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(f"{API_URL}/repos/{owner}/{repo}/pulls/{number}", headers=github_headers(token))
+    res = await client.get(f"{API_URL}/repos/{owner}/{repo}/pulls/{number}", headers=github_headers(token))
     res.raise_for_status()
     return res.json()
+
+
+async def compare_commits(token: str, owner: str, repo: str, base: str, head: str) -> list[dict]:
+    # the files changed between two commits, same format as list_pull_files. three dots: compare from where the
+    # branch started, like the "files changed" tab of a pr
+    res = await client.get(f"{API_URL}/repos/{owner}/{repo}/compare/{base}...{head}", headers=github_headers(token))
+    res.raise_for_status()
+    return res.json()["files"]
 
 
 # --- calls made as the app itself (the bot), not as a user ---
@@ -111,46 +131,46 @@ def create_app_jwt() -> str:
 
 
 async def get_repo_installation_id(owner: str, repo: str) -> int:
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(f"{API_URL}/repos/{owner}/{repo}/installation", headers=github_headers(create_app_jwt()))
+    res = await client.get(f"{API_URL}/repos/{owner}/{repo}/installation", headers=github_headers(create_app_jwt()))
     res.raise_for_status()
     return res.json()["id"]
 
 
 async def get_installation_token(installation_id: int) -> str:
     # this token lets the bot read the repos it's installed on, valid for 1 hour
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.post(
-            f"{API_URL}/app/installations/{installation_id}/access_tokens",
-            headers=github_headers(create_app_jwt()),
-        )
+    res = await client.post(
+        f"{API_URL}/app/installations/{installation_id}/access_tokens",
+        headers=github_headers(create_app_jwt()),
+    )
     res.raise_for_status()
     return res.json()["token"]
 
 
 async def get_branch_sha(token: str, owner: str, repo: str, branch: str) -> str:
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(f"{API_URL}/repos/{owner}/{repo}/branches/{branch}", headers=github_headers(token))
+    res = await client.get(f"{API_URL}/repos/{owner}/{repo}/branches/{branch}", headers=github_headers(token))
     res.raise_for_status()
     return res.json()["commit"]["sha"]
 
 
 async def download_repo_archive(token: str, owner: str, repo: str, sha: str) -> bytes:
     # the whole repo at one commit as a .tar.gz, one request instead of one per file
-    async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
-        res = await client.get(f"{API_URL}/repos/{owner}/{repo}/tarball/{sha}", headers=github_headers(token))
+    res = await client.get(
+        f"{API_URL}/repos/{owner}/{repo}/tarball/{sha}",
+        headers=github_headers(token),
+        timeout=60,
+        follow_redirects=True,
+    )
     res.raise_for_status()
     return res.content
 
 
 async def list_pull_files(token: str, owner: str, repo: str, number: int) -> list[dict]:
     # each file has filename, status (added/modified/removed/renamed) and patch (the diff text)
-    async with httpx.AsyncClient(timeout=10) as client:
-        res = await client.get(
-            f"{API_URL}/repos/{owner}/{repo}/pulls/{number}/files",
-            headers=github_headers(token),
-            params={"per_page": 100},  # first 100 files is plenty for a prototype
-        )
+    res = await client.get(
+        f"{API_URL}/repos/{owner}/{repo}/pulls/{number}/files",
+        headers=github_headers(token),
+        params={"per_page": 100},  # first 100 files is plenty for a prototype
+    )
     res.raise_for_status()
     return res.json()
 
@@ -159,16 +179,16 @@ async def create_pull_review(
     token: str, owner: str, repo: str, number: int, commit_sha: str, body: str, comments: list[dict]
 ) -> int:
     # one review with all the inline comments, so the author gets a single notification
-    async with httpx.AsyncClient(timeout=30) as client:
-        res = await client.post(
-            f"{API_URL}/repos/{owner}/{repo}/pulls/{number}/reviews",
-            headers=github_headers(token),
-            json={
-                "commit_id": commit_sha,
-                "event": "COMMENT",  # never APPROVE or REQUEST_CHANGES, the bot only comments
-                "body": body,
-                "comments": comments,
-            },
-        )
+    res = await client.post(
+        f"{API_URL}/repos/{owner}/{repo}/pulls/{number}/reviews",
+        headers=github_headers(token),
+        timeout=30,
+        json={
+            "commit_id": commit_sha,
+            "event": "COMMENT",  # never APPROVE or REQUEST_CHANGES, the bot only comments
+            "body": body,
+            "comments": comments,
+        },
+    )
     res.raise_for_status()
     return res.json()["id"]

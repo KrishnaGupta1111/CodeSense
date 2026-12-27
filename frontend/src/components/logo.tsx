@@ -3,11 +3,11 @@ import Image from "next/image";
 import icon from "@/app/icon.svg";
 import { cn } from "@/lib/utils";
 
-// lines of code with one marked, like a comment on a diff
+// two commits, and the branch between them turns into a check
 export function Logo({ className }: { className?: string }) {
   return (
     <span className={cn("flex items-center gap-2.5 text-lg font-semibold tracking-tight", className)}>
-      <Image src={icon} alt="" width={28} height={28} unoptimized />
+      <Image src={icon} alt="" width={32} height={32} unoptimized />
       CodeSense
     </span>
   );

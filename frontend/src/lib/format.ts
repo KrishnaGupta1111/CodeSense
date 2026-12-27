@@ -13,15 +13,6 @@ export function timeAgo(date: string): string {
   return new Date(date).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
 }
 
-export function duration(start: string, end: string): string {
-  return formatSeconds((Date.parse(end) - Date.parse(start)) / 1000);
-}
-
-export function formatSeconds(value: number): string {
-  const seconds = Math.round(value);
-  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
-}
-
 // "1 problem", "2 problems"
 export function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;

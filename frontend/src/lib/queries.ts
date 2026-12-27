@@ -2,7 +2,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
-import { ApiError, getMe, getPulls, getRepos, getReview, getReviews, signOut, startReview, type ReviewStatus } from "@/lib/api";
+import {
+  ApiError,
+  getMe,
+  getPulls,
+  getRepos,
+  getReview,
+  getReviewFiles,
+  getReviews,
+  signOut,
+  startReview,
+  type ReviewStatus,
+} from "@/lib/api";
 
 export function isActive(status: ReviewStatus | undefined) {
   return status === "pending" || status === "running";
@@ -35,7 +46,7 @@ export function useSignOut() {
 }
 
 export function useRepos() {
-  return useQuery({ queryKey: ["repos"], queryFn: getRepos, staleTime: 5 * 60 * 1000 });
+  return useQuery({ queryKey: ["repos"], queryFn: getRepos });
 }
 
 export function usePulls(repo: string) {
@@ -62,6 +73,11 @@ export function useReview(id: string) {
     // the review runs in the background, so keep asking until it's done
     refetchInterval: (query) => (isActive(query.state.data?.status) ? 3000 : false),
   });
+}
+
+export function useReviewFiles(id: string) {
+  // the diff of a commit never changes, only the "outdated" flag can
+  return useQuery({ queryKey: ["review-files", id], queryFn: () => getReviewFiles(id), staleTime: 60_000 });
 }
 
 export function useStartReview(repo: string) {

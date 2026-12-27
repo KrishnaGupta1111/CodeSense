@@ -9,7 +9,7 @@ export function AgentMeters({ counts }: { counts: AgentCounts }) {
   const total = counts.security + counts.correctness + counts.testing;
 
   return (
-    <ul className="space-y-5">
+    <ul className="flex flex-1 flex-col justify-around gap-5">
       {AGENTS.map((agent) => {
         const Icon = AGENT_ICONS[agent];
         const share = total ? counts[agent] / total : 0;

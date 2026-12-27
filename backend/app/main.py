@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from app.auth import router as auth_router
 from app.config import settings
 from app.db import check_database, engine
+from app.github import client as github_client
 from app.repos import router as repos_router
 from app.reviews import fail_unfinished_reviews
 from app.reviews import router as reviews_router
@@ -23,7 +24,8 @@ logging.getLogger("google_genai").setLevel(logging.WARNING)
 async def lifespan(app: FastAPI):
     await fail_unfinished_reviews()
     yield
-    # close db connections on shutdown
+    # close open connections on shutdown
+    await github_client.aclose()
     await engine.dispose()
 
 

@@ -10,8 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_session
 from app.db import SessionLocal, get_db
-from app.diff import PreparedDiff
-from app.github import create_pull_review, get_installation_token, get_pull, get_repo, get_repo_installation_id, list_user_repos
+from app.diff import PreparedDiff, prepare_diff
+from app.github import (
+    compare_commits,
+    create_pull_review,
+    get_installation_token,
+    get_pull,
+    get_repo,
+    get_repo_installation_id,
+    list_user_repos,
+)
 from app.graph import SEVERITY_ORDER, AgentFinding, review_graph
 from app.models import Finding, Repository, Review, UserSession
 from app.repos import github_error
@@ -99,9 +107,9 @@ async def create_review(
 
 @router.get("/reviews")
 async def get_reviews(session: UserSession = Depends(get_current_session), db: AsyncSession = Depends(get_db)):
-    # only reviews of repos the user can see on github right now
+    # only reviews of repos the user can see on github. up to a minute old, so a refresh is instant
     try:
-        repos = await list_user_repos(session.github_access_token)
+        repos = await list_user_repos(session.github_access_token, max_age=60)
     except httpx.HTTPError as e:
         raise github_error(e)
 
@@ -141,12 +149,7 @@ async def get_reviews(session: UserSession = Depends(get_current_session), db: A
     return reviews
 
 
-@router.get("/reviews/{review_id}")
-async def get_review(
-    review_id: int,
-    session: UserSession = Depends(get_current_session),
-    db: AsyncSession = Depends(get_db),
-):
+async def get_visible_review(db: AsyncSession, session: UserSession, review_id: int) -> tuple[Review, Repository]:
     review = await db.get(Review, review_id)
     if review is None:
         raise HTTPException(404, "Review not found")
@@ -158,7 +161,16 @@ async def get_review(
         await get_repo(session.github_access_token, owner, name)
     except httpx.HTTPError as e:
         raise github_error(e)
+    return review, repository
 
+
+@router.get("/reviews/{review_id}")
+async def get_review(
+    review_id: int,
+    session: UserSession = Depends(get_current_session),
+    db: AsyncSession = Depends(get_db),
+):
+    review, repository = await get_visible_review(db, session, review_id)
     findings = list(await db.scalars(select(Finding).where(Finding.review_id == review.id)))
     findings.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.file_path, f.line))
 
@@ -186,6 +198,41 @@ async def get_review(
                 "suggested_fix": f.suggested_fix,
             }
             for f in findings
+        ],
+    }
+
+
+@router.get("/reviews/{review_id}/files")
+async def get_review_files(
+    review_id: int,
+    session: UserSession = Depends(get_current_session),
+    db: AsyncSession = Depends(get_db),
+):
+    review, repository = await get_visible_review(db, session, review_id)
+    owner, name = repository.full_name.split("/")
+    token = session.github_access_token
+    try:
+        pr = await get_pull(token, owner, name, review.pr_number)
+        # the reviewed commit, not the newest one, or the findings would point at the wrong lines after a push
+        files = await compare_commits(token, owner, name, pr["base"]["sha"], review.head_sha)
+    except httpx.HTTPError as e:
+        raise github_error(e)
+
+    # same filter as the review itself, so this is what the agents really saw
+    diff = prepare_diff(files)
+    skipped = {**diff.skipped, **{path: "too large for this review" for path in diff.over_budget}}
+    return {
+        "outdated": pr["head"]["sha"] != review.head_sha,
+        "files": [
+            {
+                "path": file["filename"],
+                "status": file["status"],
+                "additions": file["additions"],
+                "deletions": file["deletions"],
+                "patch": None if file["filename"] in skipped else file["patch"],
+                "skipped": skipped.get(file["filename"]),
+            }
+            for file in files
         ],
     }
 
