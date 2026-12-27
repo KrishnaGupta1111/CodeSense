@@ -2,7 +2,7 @@ from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import BigInteger, Computed, DateTime, ForeignKey, Index, Integer, Text, UniqueConstraint, func
-from sqlalchemy.dialects.postgresql import TSVECTOR
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # gemini embeddings can be 3072 long, but pgvector's hnsw index allows max 2000. 768 is 4x smaller and nearly as good
@@ -81,6 +81,24 @@ class Finding(Base):
     title: Mapped[str] = mapped_column(Text)
     explanation: Mapped[str] = mapped_column(Text)
     suggested_fix: Mapped[str] = mapped_column(Text)
+
+
+class AgentRun(Base):
+    # what one agent did during a review. the dashboard shows the searches, tokens and times are for our own evals
+    __tablename__ = "agent_runs"
+    __table_args__ = (UniqueConstraint("review_id", "agent", name="uq_agent_runs_review_agent"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("reviews.id", ondelete="CASCADE"))
+    agent: Mapped[str] = mapped_column(Text)  # security | correctness | testing
+    # pending | running | completed | failed | skipped | stopped (the review ended before this agent was done)
+    status: Mapped[str] = mapped_column(Text, default="pending")
+    searches: Mapped[list[dict]] = mapped_column(JSONB, default=list)  # [{"query": "...", "found": ["delete_user"]}]
+    findings_count: Mapped[int | None] = mapped_column(Integer)  # before duplicates of other agents are removed
+    input_tokens: Mapped[int | None] = mapped_column(Integer)
+    output_tokens: Mapped[int | None] = mapped_column(Integer)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CodeChunk(Base):

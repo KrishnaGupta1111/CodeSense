@@ -1,6 +1,6 @@
 # Database — CodeSense
 
-**Status:** Prototype design · **Last updated:** 2026-12-13
+**Status:** Prototype design · **Last updated:** 2026-12-27
 One **PostgreSQL** database with the **pgvector** extension holds both app data and code embeddings
 (see [ARCHITECTURE.md](ARCHITECTURE.md)).
 
@@ -12,6 +12,7 @@ erDiagram
     REPOSITORIES ||--o{ REVIEWS : "has"
     REPOSITORIES ||--o{ CODE_CHUNKS : "indexed into"
     REVIEWS ||--o{ FINDINGS : "produces"
+    REVIEWS ||--o{ AGENT_RUNS : "one per agent"
 
     USERS {
         bigint id PK
@@ -63,6 +64,18 @@ erDiagram
         text explanation
         text suggested_fix
     }
+    AGENT_RUNS {
+        bigint id PK
+        bigint review_id FK
+        text agent "security | correctness | testing"
+        text status "pending | running | completed | failed | skipped | stopped"
+        jsonb searches "query + names of the code it found"
+        int findings_count "before duplicates are removed"
+        int input_tokens
+        int output_tokens
+        timestamptz started_at
+        timestamptz completed_at
+    }
     CODE_CHUNKS {
         bigint id PK
         bigint repository_id FK
@@ -108,6 +121,14 @@ One row per review run. The dashboard polls this row for progress.
 One row per issue found. The fields match the Pydantic `Finding` model that every agent returns. `agent` records which
 specialist found it. In Step 3 there is a single agent, so it is stored as `correctness`.
 
+### `agent_runs`
+What each agent did during a review: three rows per review, one per agent. Each agent updates its own row while it works, so the
+dashboard can show it live. A retry deletes the rows and starts over. Reviews from before this table have none.
+- `status`: `skipped` = the agent had nothing to review (e.g. Testing when no code changed). `stopped` = the review ended before
+  this agent was done, because another agent failed or the server restarted.
+- `searches` has the agent's search queries and the names of the functions they returned, never the code itself.
+- Tokens and times are for our evals. The API doesn't return them.
+
 ### `code_chunks` (Step 4)
 The RAG index. Each row is **one function, class or method** cut out by Tree-sitter, with its location.
 A class longer than 150 lines is stored as its methods (`Class.method`). A file with no functions or classes is stored
@@ -130,6 +151,7 @@ On re-index, a repo's old chunks are deleted and replaced in one transaction.
 | `reviews` | Unique `(repository_id, pr_number, head_sha)` | Dedupe reviews per commit |
 | `reviews` | (none extra) for `(repository_id, pr_number)` | The unique index above starts with these two columns, so it already serves "a PR's reviews" |
 | `findings` | B-tree on `review_id` | Load findings for a review |
+| `agent_runs` | Unique `(review_id, agent)` | One row per agent, and loads the runs of a review |
 
 ## 4. What we deliberately don't store
 - **Reviewed source code outside `code_chunks`.** No full-file copies.

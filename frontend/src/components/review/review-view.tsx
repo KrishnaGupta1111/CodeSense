@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 
 import { Hero } from "@/components/hero";
 import { GitHubMark } from "@/components/logo";
+import { AgentRuns } from "@/components/review/agent-runs";
 import { Workspace } from "@/components/review/workspace";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -62,6 +63,7 @@ export function ReviewView() {
         </Card>
       )}
       {review.status === "failed" && <Failed review={review} />}
+      <AgentRuns review={review} />
       {review.status === "completed" && <Workspace review={review} />}
     </>
   );

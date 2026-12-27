@@ -44,6 +44,14 @@ export type Finding = {
   suggested_fix: string;
 };
 
+// what one agent did during a review
+export type AgentRun = {
+  agent: Agent;
+  status: "pending" | "running" | "completed" | "failed" | "skipped" | "stopped";
+  searches: { query: string; found: string[] }[];
+  findings_count: number | null; // before problems found by two agents are merged
+};
+
 // one row of the review history, with counts instead of the findings
 export type ReviewSummary = {
   id: number;
@@ -72,6 +80,7 @@ export type Review = {
   created_at: string;
   completed_at: string | null;
   findings: Finding[];
+  agents: AgentRun[];
 };
 
 export type ReviewFile = {

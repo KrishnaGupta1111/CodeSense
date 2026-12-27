@@ -567,6 +567,15 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Gave up:** someone who loses access to a repo can still see its reviews in the list for up to a minute. Opening a review
   always checks with GitHub.
 
+### D-61 · Save what each agent did in our own table
+- **Chose:** an `agent_runs` table, one row per agent and review. Each agent updates its own row when it starts, after every search
+  and when it ends.
+- **Over:** saving everything once at the end, or only using a tracing tool like LangSmith.
+- **Why:** the dashboard can show the agents while they work, with the polling it already does. When a review fails you can see
+  which agent failed. Evals need tokens and time per agent. LangSmith is for developers, its data can't easily be shown to users.
+- **Safe:** a failed save is only logged, it never fails a review. Only the names of found functions are saved, not their code.
+- **Gave up:** a few more small database writes per review. If an agent fails, its tokens so far are not saved.
+
 ---
 
 ## Template

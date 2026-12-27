@@ -1,10 +1,11 @@
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from typing import Literal
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_google_genai import ChatGoogleGenerativeAI
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.config import settings
 from app.models import CodeChunk
@@ -15,6 +16,7 @@ Agent = Literal["security", "correctness", "testing"]
 SearchFunction = Callable[[str], Awaitable[list[CodeChunk]]]
 
 MAX_SEARCHES = 3
+STRING_OR_NEWLINE = re.compile(r"""("[^"]*"|'[^']*')|\\n""")
 
 # prompt order: shared instructions, then the pr (diff + related code), then the agent's own task last.
 # so the 3 agents send the same prefix, which gemini can cache
@@ -98,6 +100,14 @@ class Finding(BaseModel):
     explanation: str = Field(description="why it is a problem, 1 to 3 sentences")
     suggested_fix: str = Field(description="corrected code (for a missing test: the full test), or an empty string")
 
+    @field_validator("suggested_fix")
+    @classmethod
+    def real_newlines(cls, fix: str) -> str:
+        # gemini sometimes writes the whole fix on one line, with \n as text. a \n inside quotes is part of the code
+        if "\n" in fix:
+            return fix
+        return STRING_OR_NEWLINE.sub(lambda match: match.group(1) or "\n", fix)
+
 
 # the two tools. the model only sends their arguments, review_diff does the work.
 # the docstrings are the tool descriptions the model sees
@@ -135,7 +145,8 @@ async def review_diff(
     diff_text: str,
     related: list[CodeChunk],
     search: SearchFunction | None = None,
-) -> tuple[list[Finding], int]:
+) -> tuple[list[Finding], int, int]:
+    # returns the findings, input tokens and output tokens
     # no temperature here: flash-lite models only allow google's default sampling
     llm = ChatGoogleGenerativeAI(
         model=settings.gemini_model,
@@ -148,7 +159,8 @@ async def review_diff(
     tools = [SubmitFindings, SearchCodebase] if search else [SubmitFindings]
     system_prompt = SYSTEM_PROMPT + SEARCH_INSTRUCTIONS if search else SYSTEM_PROMPT
     messages = [SystemMessage(system_prompt), HumanMessage(build_prompt(agent, pr_title, diff_text, related))]
-    tokens = 0
+    input_tokens = 0
+    output_tokens = 0
     searches = 0
 
     # the agent loop: the model searches (at most MAX_SEARCHES times) until it submits its findings
@@ -158,14 +170,16 @@ async def review_diff(
         can_search = search is not None and searches < MAX_SEARCHES
         choice = "any" if can_search else "SubmitFindings"
         response = await llm.bind_tools(tools, tool_choice=choice).ainvoke(messages)
-        tokens += (response.usage_metadata or {}).get("total_tokens", 0)
+        usage = response.usage_metadata or {}
+        input_tokens += usage.get("input_tokens", 0)
+        output_tokens += usage.get("output_tokens", 0)
 
         if not response.tool_calls:
             raise ValueError(f"{agent} agent answered without calling a tool")
 
         for call in response.tool_calls:
             if call["name"] == "SubmitFindings":
-                return SubmitFindings.model_validate(call["args"]).findings, tokens
+                return SubmitFindings.model_validate(call["args"]).findings, input_tokens, output_tokens
 
         # the model can ask for several searches at once, each one counts
         queries, results = [], []

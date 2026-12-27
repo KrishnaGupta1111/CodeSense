@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from langchain_core.exceptions import ModelAPIError, ModelConnectionError, ModelRateLimitError, ModelTimeoutError
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_session
@@ -20,8 +20,8 @@ from app.github import (
     get_repo_installation_id,
     list_user_repos,
 )
-from app.graph import SEVERITY_ORDER, AgentFinding, review_graph
-from app.models import Finding, Repository, Review, UserSession
+from app.graph import AGENTS, SEVERITY_ORDER, AgentFinding, review_graph
+from app.models import AgentRun, Finding, Repository, Review, UserSession
 from app.repos import github_error
 
 logger = logging.getLogger(__name__)
@@ -173,6 +173,9 @@ async def get_review(
     review, repository = await get_visible_review(db, session, review_id)
     findings = list(await db.scalars(select(Finding).where(Finding.review_id == review.id)))
     findings.sort(key=lambda f: (SEVERITY_ORDER[f.severity], f.file_path, f.line))
+    # empty for reviews from before we saved this
+    runs = list(await db.scalars(select(AgentRun).where(AgentRun.review_id == review.id)))
+    runs.sort(key=lambda run: AGENTS.index(run.agent))
 
     return {
         "id": review.id,
@@ -198,6 +201,15 @@ async def get_review(
                 "suggested_fix": f.suggested_fix,
             }
             for f in findings
+        ],
+        "agents": [
+            {
+                "agent": run.agent,
+                "status": run.status,
+                "searches": run.searches,
+                "findings_count": run.findings_count,
+            }
+            for run in runs
         ],
     }
 
@@ -243,11 +255,15 @@ async def run_review(review_id: int):
         review = await db.get(Review, review_id)
         repository = await db.get(Repository, review.repository_id)
         review.status = "running"
+        # one row per agent, the graph keeps them up to date. a retry starts with new ones
+        await db.execute(delete(AgentRun).where(AgentRun.review_id == review.id))
+        db.add_all([AgentRun(review_id=review.id, agent=agent) for agent in AGENTS])
         await db.commit()
 
         try:
             # prepare_context -> security, correctness, testing in parallel -> merge_results
             result = await review_graph.ainvoke({
+                "review_id": review.id,
                 "repository_id": repository.id,
                 "repo_full_name": repository.full_name,
                 "installation_id": repository.installation_id,
@@ -259,6 +275,11 @@ async def run_review(review_id: int):
             review.status = "failed"
             review.error = failure_message(e)
             review.completed_at = datetime.now(timezone.utc)
+            await db.execute(
+                update(AgentRun)
+                .where(AgentRun.review_id == review.id, AgentRun.status.in_(["pending", "running"]))
+                .values(status="stopped")
+            )
             await db.commit()
             return
 
@@ -352,6 +373,9 @@ async def fail_unfinished_reviews():
                 update(Review)
                 .where(Review.status.in_(["pending", "running"]))
                 .values(status="failed", error="Server restarted during the review, please try again")
+            )
+            await db.execute(
+                update(AgentRun).where(AgentRun.status.in_(["pending", "running"])).values(status="stopped")
             )
             await db.commit()
     except Exception as e:
