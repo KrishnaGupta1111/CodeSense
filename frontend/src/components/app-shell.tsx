@@ -42,7 +42,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="flex min-h-dvh flex-1 flex-col lg:flex-row">
-      <aside className="sticky top-4 my-4 ml-4 hidden h-[calc(100dvh-2rem)] w-64 shrink-0 rounded-3xl bg-surface shadow-card lg:block">
+      <aside className="sticky top-4 my-4 ml-4 hidden h-[calc(100dvh-2rem)] w-64 shrink-0 overflow-hidden rounded-2xl bg-surface shadow-card lg:block">
         <Sidebar user={me.data} />
       </aside>
       <MobileBar>
@@ -82,7 +82,7 @@ function MobileBar({ children }: { children: React.ReactNode }) {
         <Dialog.Overlay className="fixed inset-0 z-30 bg-[#061338]/50" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed inset-y-0 left-0 z-40 w-72 rounded-r-3xl bg-surface outline-none"
+          className="fixed inset-y-0 left-0 z-40 w-72 overflow-hidden rounded-r-2xl bg-surface outline-none"
         >
           <Dialog.Title className="sr-only">Menu</Dialog.Title>
           {children}

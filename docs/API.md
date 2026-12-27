@@ -27,6 +27,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the flows and [DATABASE.md](DATABASE.
 | GET | `/repos/{owner}/{repo}/pulls/{number}/reviews` | 🔒 | Review history for a PR | later |
 | GET | `/reviews` | 🔒 | Review history of all visible repos, with finding counts | dashboard |
 | GET | `/reviews/{review_id}` | 🔒 | Review status + findings (polled) | 3 |
+| GET | `/reviews/{review_id}/files` | 🔒 | Diff of the reviewed commit + skipped files | dashboard |
 | POST | `/webhooks/github` | HMAC | GitHub webhook receiver | 7 |
 
 ## 3. Health (Step 1)
@@ -107,7 +108,8 @@ Review history for the PR, newest first. Returns `id`, `status`, `head_sha`, `tr
 Not built yet: the dashboard only needs each PR's `latest_review`, which `GET /repos/{owner}/{repo}/pulls` already returns.
 
 ### `GET /reviews` 🔒
-The newest 200 reviews in repos the user can see on GitHub right now, newest first. Counts instead of the findings themselves.
+The newest 200 reviews in repos the user can see on GitHub (checked at most a minute ago), newest first. Counts instead of the
+findings themselves.
 ```json
 [
   { "id": 7, "repo": "octocat/shop-api", "pr_number": 42, "pr_title": "Add user search", "trigger": "webhook",
@@ -149,6 +151,22 @@ The dashboard **polls** this every few seconds until `status` is `completed` or 
 `findings` is empty until the review is `completed`. They are sorted by severity (high → low).
 `github_review_id` is the PR review the bot posted, or `null` if nothing was posted.
 When `status` is `failed`, `error` holds a short message for the dashboard (the full error is only in the server log).
+
+### `GET /reviews/{review_id}/files` 🔒
+The changed files at the **reviewed** commit, read live from GitHub with the user's own token.
+```json
+{
+  "outdated": false,
+  "files": [
+    { "path": "app/users.py", "status": "modified", "additions": 8, "deletions": 0,
+      "patch": "@@ -24,3 +24,11 @@ …", "skipped": null },
+    { "path": "package-lock.json", "status": "modified", "additions": 900, "deletions": 20,
+      "patch": null, "skipped": "lockfile" }
+  ]
+}
+```
+`outdated` is `true` when the PR has newer commits than the reviewed one. Files the agents didn't see have `skipped` (the reason)
+and no `patch`.
 
 ## 7. Webhook (Step 7)
 ### `POST /webhooks/github`

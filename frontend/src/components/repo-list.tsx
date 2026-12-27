@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Message } from "@/components/ui/message";
 import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton } from "@/components/ui/skeleton";
-import type { Repo } from "@/lib/api";
+import { CHOOSE_REPOS_URL, type Repo } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { useRepos, useReviews } from "@/lib/queries";
 
@@ -53,12 +53,12 @@ export function RepoList() {
             title="No repos yet"
             action={
               <a
-                href="https://github.com/settings/installations"
+                href={CHOOSE_REPOS_URL}
                 target="_blank"
                 rel="noreferrer"
                 className={buttonStyles("primary")}
               >
-                Open GitHub settings
+                Choose repos on GitHub
               </a>
             }
           >

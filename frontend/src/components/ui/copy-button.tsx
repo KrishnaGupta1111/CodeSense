@@ -25,7 +25,7 @@ export function CopyButton({ text }: { text: string }) {
   }
 
   return (
-    <Button onClick={copy} className="h-7 border-0 bg-white/10 px-3 text-xs text-white hover:bg-white/20">
+    <Button variant="ghost" onClick={copy} className="h-7 px-2.5 text-xs">
       {copied ? <Check /> : <Copy />}
       {copied ? "Copied" : "Copy"}
     </Button>

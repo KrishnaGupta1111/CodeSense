@@ -1,17 +1,9 @@
-import { FlaskConical, GitPullRequest, MessageSquareCode, SearchCode } from "lucide-react";
-
+import { HowItWorks } from "@/components/how-it-works";
 import { GitHubMark, Logo } from "@/components/logo";
 import { FindingCard } from "@/components/review/finding-card";
 import { buttonStyles } from "@/components/ui/button";
 import { API_URL, type Finding } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-const STEPS = [
-  { icon: GitPullRequest, title: "You open a pull request", text: "GitHub tells CodeSense, and the review starts by itself." },
-  { icon: SearchCode, title: "It reads the code around it", text: "Definitions, callers and similar functions from the whole repo." },
-  { icon: FlaskConical, title: "Three agents review it", text: "Security, correctness and testing, at the same time." },
-  { icon: MessageSquareCode, title: "You get comments", text: "On the exact line, with a suggested fix. It never approves or merges." },
-];
 
 const EXAMPLE: Finding = {
   agent: "security",
@@ -26,7 +18,7 @@ const EXAMPLE: Finding = {
 
 export function SignIn() {
   return (
-    <div className="bg-sky-page flex-1 px-5 pb-16">
+    <div className="bg-sky-page flex-1 overflow-hidden px-5">
       <header className="mx-auto flex h-20 max-w-6xl items-center justify-between text-white">
         <Logo />
         <a href={`${API_URL}/auth/login`} className={buttonStyles("glass")}>
@@ -55,38 +47,59 @@ export function SignIn() {
 
         <figure className="mx-auto mt-14 max-w-3xl animate-rise rounded-3xl border border-white/40 bg-white/30 p-2 shadow-float backdrop-blur-md sm:p-3">
           <div className="overflow-hidden rounded-2xl bg-surface">
-            <div className="overflow-x-auto bg-code py-3 font-mono text-sm leading-7 text-code-ink">
-              <p className="px-5 pb-2 text-code-faint">users.py</p>
+            <div className="overflow-x-auto border-b border-line font-mono text-sm leading-7">
+              <p className="border-b border-line px-5 py-2 font-medium">users.py</p>
               <ExampleLine number={29} />
               <ExampleLine number={30} code="def ban_user(current_user, user_id):" marked />
               <ExampleLine number={31} code="    db = get_db()" />
             </div>
-            <FindingCard finding={EXAMPLE} />
+            <div className="bg-raised p-4 sm:p-5">
+              <FindingCard finding={EXAMPLE} />
+            </div>
           </div>
           <figcaption className="sr-only">Example of a finding on a pull request</figcaption>
         </figure>
 
-        <ol className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {STEPS.map(({ icon: Icon, title, text }) => (
-            <li key={title} className="rounded-2xl bg-surface p-6 shadow-card">
-              <span className="grid size-11 place-items-center rounded-xl bg-accent-soft text-accent-strong">
-                <Icon className="size-5" strokeWidth={1.75} />
-              </span>
-              <h2 className="mt-4 text-lg leading-6 font-semibold tracking-tight">{title}</h2>
-              <p className="mt-1.5 text-ink-muted">{text}</p>
-            </li>
-          ))}
-        </ol>
+        <div className="mt-20">
+          <HowItWorks />
+        </div>
       </main>
+
+      <BigName />
     </div>
+  );
+}
+
+// the name across the whole page, only the outline, fading out at the bottom
+function BigName() {
+  const letters = { x: 500, y: 140, textAnchor: "middle", className: "text-[173px] font-bold tracking-normal" } as const;
+  return (
+    <svg viewBox="0 0 1000 150" aria-hidden className="mx-auto mt-16 block w-full max-w-6xl">
+      <defs>
+        <linearGradient id="fade" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1f5eea" />
+          <stop offset="1" stopColor="#1f5eea" stopOpacity="0.1" />
+        </linearGradient>
+        {/* hides everything inside the letters, the font draws some of them from overlapping shapes */}
+        <mask id="outside" maskUnits="userSpaceOnUse" x="0" y="0" width="1000" height="150">
+          <rect width="1000" height="150" fill="white" />
+          <text {...letters}>CodeSense</text>
+        </mask>
+      </defs>
+      <g mask="url(#outside)">
+        <text {...letters} fill="none" stroke="url(#fade)" strokeWidth="3" vectorEffect="non-scaling-stroke">
+          CodeSense
+        </text>
+      </g>
+    </svg>
   );
 }
 
 function ExampleLine({ number, code = "", marked = false }: { number: number; code?: string; marked?: boolean }) {
   return (
-    <div className={cn("flex min-w-max bg-ok/15 pr-5 whitespace-pre", marked && "bg-high/30")}>
-      <span className="w-12 shrink-0 pr-3 text-right text-code-faint select-none">{number}</span>
-      <span className="w-5 shrink-0 text-[#6fd6a8] select-none">+</span>
+    <div className={cn("flex min-w-max bg-[#eaf8f0] pr-5 whitespace-pre", marked && "shadow-[inset_4px_0_var(--color-high)]")}>
+      <span className="w-12 shrink-0 pr-3 text-right text-ink-faint select-none">{number}</span>
+      <span className="w-5 shrink-0 text-ink-faint select-none">+</span>
       <code>{code}</code>
     </div>
   );

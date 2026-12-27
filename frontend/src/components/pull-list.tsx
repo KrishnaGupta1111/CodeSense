@@ -118,7 +118,7 @@ function PullRow({
         </p>
       </div>
       <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:pl-14 lg:w-auto lg:pl-0">
-        <span className="lg:w-36">
+        <span className="flex lg:w-36">
           <ReviewStatusLabel status={last?.status} outdated={outdated} />
         </span>
         <div className="flex justify-end gap-2 lg:w-56">

@@ -1,5 +1,9 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
+// the github page where you choose which repos our app can see
+const GITHUB_APP = process.env.NEXT_PUBLIC_GITHUB_APP ?? "codesense-krishna-dev";
+export const CHOOSE_REPOS_URL = `https://github.com/apps/${GITHUB_APP}/installations/new`;
+
 export type User = {
   id: number;
   login: string;
@@ -70,6 +74,18 @@ export type Review = {
   findings: Finding[];
 };
 
+export type ReviewFile = {
+  path: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  patch: string | null; // null when the file was skipped
+  skipped: string | null; // why the agents didn't review it
+};
+
+// outdated = the pull request has newer commits than the reviewed one
+export type ReviewFiles = { outdated: boolean; files: ReviewFile[] };
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -96,5 +112,6 @@ export const getRepos = () => request<Repo[]>("/repos");
 export const getPulls = (repo: string) => request<PullRequest[]>(`/repos/${repo}/pulls`);
 export const getReviews = () => request<ReviewSummary[]>("/reviews");
 export const getReview = (id: string) => request<Review>(`/reviews/${id}`);
+export const getReviewFiles = (id: string) => request<ReviewFiles>(`/reviews/${id}/files`);
 export const startReview = (repo: string, prNumber: number) =>
   request<{ id: number; status: ReviewStatus; head_sha: string }>(`/repos/${repo}/pulls/${prNumber}/reviews`, "POST");

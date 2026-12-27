@@ -539,7 +539,33 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Why:** one request feeds the home page, the reviews list and the repo cards, and changing the time range is instant. Only
   reviews of repos the user can see on GitHub right now are returned.
 - **Gave up:** with more than 200 reviews the 90-day numbers would be too low. Then the sums belong in SQL.
-- **Note:** review time is the median: one review whose old retry counted from the first try (5,280 s) would ruin an average.
+- **Note:** only numbers that help the person using it. Tokens and review time are for us, so they stay in the database and logs.
+
+### D-58 · The review page shows the diff of the reviewed commit, read live from GitHub
+- **Chose:** `GET /reviews/{id}/files` compares the PR's base commit with the reviewed commit (`compare/base...head`), and runs the
+  same file filter as the review, so skipped files come with the reason.
+- **Over:** the PR's current files, or saving every diff in our database.
+- **Why:** after a new push the current files have other line numbers, so findings would sit on the wrong lines. Checked on all 4
+  saved reviews: same diff as GitHub's, and all 9 findings are on a line it shows, also for a closed PR. Not saving code means
+  no copy of private repos in our database.
+- **Gave up:** if GitHub is down there is no diff. The page then shows the findings without the code.
+
+### D-59 · react-diff-view for the diff
+- **Chose:** react-diff-view (unified and split view, any element under a line) with refractor 5 for the syntax colors.
+- **Over:** our own diff renderer, or Monaco.
+- **Why:** lining up old and new lines side by side is the hard part, and it already does that. Monaco is a full editor, far too
+  big for reading a diff. refractor 3, which its docs ask for, has a known security problem; version 5 works too, we pass it a
+  small function instead of the library itself.
+- **Gave up:** in split view a finding on an added line gets only half the width by default, so a small CSS rule widens it.
+
+### D-60 · One shared GitHub connection, and the repo list remembered for a minute
+- **Chose:** one `httpx` client for all GitHub API calls, and `GET /reviews` may use a repo list that is up to 60 seconds old.
+- **Over:** a new client per call, asking GitHub on every request, or saving the data in the browser.
+- **Why:** measured, creating a client takes about 0.3s (it loads the SSL certificates) and blocks every other request meanwhile.
+  With GitHub answering in 0.35s per call, the home page data went from 1.5–1.8s to 0.76s on the first open, and the reviews to
+  0.02s on a refresh. `GET /repos` always asks GitHub, so a newly added repo shows up right away.
+- **Gave up:** someone who loses access to a repo can still see its reviews in the list for up to a minute. Opening a review
+  always checks with GitHub.
 
 ---
 

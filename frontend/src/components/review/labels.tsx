@@ -43,11 +43,11 @@ export function SeverityPill({ severity, count }: { severity: Severity; count?: 
   );
 }
 
-export function AgentLabel({ agent }: { agent: Agent }) {
+export function AgentLabel({ agent, iconClass }: { agent: Agent; iconClass?: string }) {
   const Icon = AGENT_ICONS[agent];
   return (
     <span className="inline-flex items-center gap-1.5 text-sm text-ink-muted">
-      <Icon className="size-4" strokeWidth={1.75} />
+      <Icon className={cn("size-4", iconClass)} strokeWidth={1.75} />
       <span>
         <span className="capitalize">{agent}</span> agent
       </span>

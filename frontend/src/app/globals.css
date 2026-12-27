@@ -31,12 +31,6 @@
   --color-ok-soft: #e3f6ec;
   --color-ok-ink: #0b6b43;
 
-  /* code blocks */
-  --color-code: #0d1a33;
-  --color-code-line: #1f3054;
-  --color-code-ink: #d5e1f7;
-  --color-code-faint: #8ba0c4;
-
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 
@@ -52,6 +46,7 @@
 
   --animate-rise: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   --animate-grow: grow 0.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-flow: flow 1.2s linear infinite;
 
   @keyframes rise {
     from {
@@ -64,6 +59,12 @@
       transform: scaleY(0);
     }
   }
+  /* 18 = two dashes and gaps, so the loop has no jump */
+  @keyframes flow {
+    to {
+      stroke-dashoffset: -18;
+    }
+  }
 }
 
 /* night to daylight. dark on the left, where the white text is */
@@ -73,6 +74,20 @@
     radial-gradient(60% 120% at 100% 110%, #d9efff 0%, #7cc0fb 32%, transparent 72%),
     radial-gradient(55% 110% at 62% -10%, #3f86ff 0%, transparent 70%),
     linear-gradient(100deg, #061338 0%, #0c2a7c 38%, #2467ec 78%, #57a6f8 100%);
+}
+
+/* bottom of the sidebar: the same light, coming up from the corner and fading into the white */
+@utility bg-sky-fade {
+  background-image: radial-gradient(
+    190% 100% at 15% 100%,
+    #061338 0%,
+    #0c2a7c 24%,
+    #1f5eea 46%,
+    #5aa5fa 62%,
+    #a9d5fe 76%,
+    #e2f1ff 89%,
+    var(--color-surface) 100%
+  );
 }
 
 /* same colors for a full page, dark at the top */
@@ -98,6 +113,110 @@
   :focus-visible {
     @apply outline-2 outline-offset-2 outline-accent;
   }
+}
+
+/* react-diff-view, in our colors */
+.diff {
+  --diff-font-family: var(--font-mono);
+  --diff-text-color: var(--color-ink);
+  --diff-code-insert-background-color: #eaf8f0;
+  --diff-gutter-insert-background-color: #d5f0e1;
+  --diff-code-delete-background-color: #fdf0f1;
+  --diff-gutter-delete-background-color: #fbe5e7;
+  --diff-omit-gutter-line-color: transparent;
+  font-size: 0.8125rem;
+}
+.diff .diff-line {
+  line-height: 1.75;
+}
+.diff .diff-gutter {
+  cursor: default;
+  color: var(--color-ink-faint);
+}
+.diff .diff-gutter-col {
+  width: 6ch;
+}
+.diff .diff-code {
+  /* a wrapped line continues a bit to the right of its start, not under the line numbers */
+  padding: 0 1rem 0 calc(0.75rem + 8ch);
+  text-indent: -8ch;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+/* + and -, so it doesn't depend on seeing red and green */
+.diff .diff-code::before {
+  content: "  ";
+  color: var(--color-ink-faint);
+}
+.diff .diff-code-insert::before {
+  content: "+ ";
+}
+.diff .diff-code-delete::before {
+  content: "- ";
+}
+/* side by side, stripes in the empty half. they are behind the whole table, so they join up between rows */
+.diff-split {
+  background: repeating-linear-gradient(-45deg, var(--color-raised) 0 7px, var(--color-line) 7px 8px);
+}
+.diff-split :is(.diff-code-normal, .diff-gutter-normal, .diff-decoration-content) {
+  background: var(--color-surface);
+}
+.diff .diff-code-omit::before {
+  content: none;
+}
+.diff-split .diff-line > td:nth-child(3) {
+  border-left: 1px solid var(--color-line);
+}
+/* the comment starts where the code starts: after two line numbers. 0.6em is the width of a character,
+   3rem the agent icon, and 0.75rem the space around the comment */
+@media (width >= 64rem) {
+  .diff-unified .finding {
+    padding-left: calc(0.8125rem * 0.6 * 12 + 0.75rem - 3rem - 0.75rem);
+  }
+}
+/* a bar at the edge of a line that has a finding */
+.diff-unified .finding-line > td:first-child,
+.diff-split .finding-line > td:nth-child(3) {
+  box-shadow: inset 4px 0 var(--finding);
+}
+/* side by side, a finding on an added line only gets the right half. let it use both */
+.diff-split .diff-widget-content:empty + .diff-widget-content > * {
+  width: 200%;
+  margin-left: -100%;
+}
+.finding-high {
+  --finding: var(--color-high);
+}
+.finding-medium {
+  --finding: var(--color-medium);
+}
+.finding-low {
+  --finding: var(--color-low);
+}
+
+/* syntax colors */
+:root {
+  --code-keyword: #8a2bbf;
+  --code-string: #0b6b43;
+  --code-function: #1a4fd0;
+  --code-number: #a8480b;
+  --code-comment: #5d6a82;
+}
+.token:is(.keyword, .tag, .selector, .atrule, .important) {
+  color: var(--code-keyword);
+}
+.token:is(.string, .template-string, .attr-value, .triple-quoted-string, .url) {
+  color: var(--code-string);
+}
+.token:is(.function, .class-name, .decorator, .builtin, .title) {
+  color: var(--code-function);
+}
+.token:is(.number, .boolean, .constant, .property, .attr-name) {
+  color: var(--code-number);
+}
+.token.comment {
+  color: var(--code-comment);
+  font-style: italic;
 }
 
 @media (prefers-reduced-motion: reduce) {
