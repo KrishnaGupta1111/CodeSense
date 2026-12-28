@@ -53,6 +53,25 @@ npx smee-client --url <SMEE_URL> --target http://localhost:8000/webhooks/github
 ```
 Now every new PR, and every push to an open PR, is reviewed automatically.
 
+## Evals: does it find real bugs?
+20 test pull requests with an answer key: 15 with planted bugs (19 bugs in total) and 5 clean ones. The same agents review each one
+in three ways. First baseline, one run, with `gemini-3.5-flash-lite`:
+
+| The agents get | Bugs found | visible in the diff | needs other code | Missing tests found | Precision | Tokens per PR |
+|---|---|---|---|---|---|---|
+| only the diff | 58% (11/19) | 73% (8/11) | 38% (3/8) | 40% (6/15) | 100% (17/17) | 3,288 |
+| + related code (RAG) | **84% (16/19)** | 82% (9/11) | **88% (7/8)** | 53% (8/15) | 100% (24/24) | 6,154 |
+| + their own searches | **84% (16/19)** | 82% (9/11) | **88% (7/8)** | **87% (13/15)** | 94% (29/31) | 12,454 |
+
+RAG finds the bugs you can only see by knowing the rest of the repo. Letting the agents search found no extra bugs here, but it found
+more missing tests, for twice the tokens. It's a small set and the answers vary between runs, so treat small differences as noise.
+
+```powershell
+cd backend
+python -m evals.run --name my-run      # about 25 minutes on the free Gemini tier, continues where it stopped
+python -m evals.score my-run --details # the table, missed bugs and false alarms
+```
+
 ## Project layout
 ```
 backend/app/     FastAPI app
@@ -61,6 +80,7 @@ backend/app/     FastAPI app
   graph.py, reviewer.py      LangGraph workflow, agent prompts and agent loop
   indexer.py, search.py      RAG: Tree-sitter chunks, embeddings, hybrid search
   diff.py, github.py         diff filtering, GitHub API calls
+backend/evals/   Test pull requests with answer keys, runner and scorer
 backend/alembic/ Database migrations
 frontend/        Next.js dashboard (TypeScript + Tailwind)
 db/init/         SQL run once when the database is first created (enables pgvector)

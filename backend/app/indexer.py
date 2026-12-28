@@ -173,6 +173,13 @@ async def index_repository(db: AsyncSession, repository: Repository):
         await db.commit()
         raise
 
+    await save_chunks(db, repository, chunks, vectors, sha)
+    logger.info("indexed %s at %s: %d chunks", repository.full_name, sha[:7], len(chunks))
+
+
+async def save_chunks(
+    db: AsyncSession, repository: Repository, chunks: list[Chunk], vectors: list[list[float]], sha: str
+):
     # swap the old chunks for the new ones in one transaction
     await db.execute(delete(CodeChunk).where(CodeChunk.repository_id == repository.id))
     for chunk, vector in zip(chunks, vectors):
@@ -193,4 +200,3 @@ async def index_repository(db: AsyncSession, repository: Repository):
     repository.index_status = "ready"
     repository.indexed_at = datetime.now(timezone.utc)
     await db.commit()
-    logger.info("indexed %s at %s: %d chunks", repository.full_name, sha[:7], len(chunks))

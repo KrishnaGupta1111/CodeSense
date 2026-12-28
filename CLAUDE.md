@@ -223,6 +223,8 @@ MCP server, BYOK, deployment, CI, demo video.
   60s old; `GET /repos` is always live. Home page data 1.5-1.8s -> 0.76s, refresh 0.02s for reviews (measured with a slow fake GitHub).
 - `agent_runs` table: each agent saves its own status, searches, tokens and times while it works (live on the dashboard, and evals need
   them). A failed save never fails a review. Users see statuses and searches, not tokens or times.
+- Evals (`backend/evals`): 20 test PRs with answer keys, scored by rules (file, line within 5, keywords), no LLM judge. Same exam in 3
+  modes: diff, rag, search. Every prompt or merge change is measured with it, before and after.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -364,3 +366,12 @@ MCP server, BYOK, deployment, CI, demo video.
   lines, except inside quotes), and findings dropped as duplicates are logged.
   For the evals: the crash when the product doesn't exist wasn't listed in 3 of 3 runs; "same line = same problem" may drop different
   bugs on one line; the suggested test was broken (4 columns, 3 values, never calls the function).
+  Merged to main as PR #14.
+- Branch `feat/review-evals` written: evals/ (sample_app, cases.py, run.py, score.py, results/baseline.json), needs_search split out in
+  graph.py and save_chunks in indexer.py, README section. No migration, no new library. The sample app is indexed as repository
+  "evals/sample-app" (github id 0, never visible to users).
+  Baseline (1 run): bugs found 58% diff -> 84% rag -> 84% search; bugs that need other code 38% -> 88% -> 88%; missing tests 40% -> 53%
+  -> 87%; precision 100/100/94%; tokens 3.3K/6.2K/12.5K.
+  Next branch, fix and measure: (1) merge_results dropped a real SQL injection, because its title was similar to another finding 2 lines
+  away from the same agent; (2) the correctness agent repeats security's findings instead of its own (missing product crash, discount
+  over 100, deleted product in cart_details are the 3 bugs still missed).

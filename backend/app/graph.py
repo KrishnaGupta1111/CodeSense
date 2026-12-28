@@ -66,17 +66,21 @@ async def prepare_context(state: ReviewState) -> dict:
             ", ".join(f"{chunk.file_path}:{chunk.symbol_name}" for chunk in related),
         )
 
+    for agent in AGENTS:
+        if agent not in agents_for(diff):
+            await save_run(state["review_id"], agent, status="skipped")
+
+    return {"diff": diff, "related": related, "can_search": needs_search(files, diff)}
+
+
+def needs_search(files: list[dict], diff: PreparedDiff) -> bool:
     added_code_lines = sum(
         line.startswith("+")
         for file in files
         if file["filename"] in diff.included and file["filename"].endswith(CODE_EXTENSIONS)
         for line in file.get("patch", "").splitlines()
     )
-    for agent in AGENTS:
-        if agent not in agents_for(diff):
-            await save_run(state["review_id"], agent, status="skipped")
-
-    return {"diff": diff, "related": related, "can_search": added_code_lines >= SMALL_PR_LINES}
+    return added_code_lines >= SMALL_PR_LINES
 
 
 async def get_related_code(repository_id: int, files: list[dict], diff: PreparedDiff, pr_title: str) -> list[CodeChunk]:

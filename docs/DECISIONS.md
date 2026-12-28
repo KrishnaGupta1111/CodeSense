@@ -576,6 +576,16 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
 - **Safe:** a failed save is only logged, it never fails a review. Only the names of found functions are saved, not their code.
 - **Gave up:** a few more small database writes per review. If an agent fails, its tokens so far are not saved.
 
+### D-62 · Evals: planted bugs, scored by simple rules
+- **Chose:** 20 small pull requests against a sample shop in `backend/evals`, each with an answer key. A finding counts when the file is
+  right, the line is within 5 and the text mentions the problem. Each case runs with the diff only, with RAG, and with RAG + search.
+- **Over:** an LLM as the judge, or an eval framework.
+- **Why:** rules are free and give the same score every time, and a judge model would need its own check. The runner calls the app's
+  own functions (diff filter, search, agents, merge), so it measures the real thing. Results are saved as JSON, so they can be scored
+  again without new Gemini calls.
+- **Checked:** every finding of the baseline was read by hand, and the rules had scored them correctly.
+- **Gave up:** the bugs are ones we thought of, and 19 is a small number. One run of one case can go either way.
+
 ---
 
 ## Template
