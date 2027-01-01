@@ -22,6 +22,7 @@ from app.indexer import LANGUAGES, chunk_file, embed_chunks, save_chunks
 from app.models import Repository
 from app.search import find_related_code
 from evals.cases import CASES, Case
+from evals.holdout import HOLDOUT
 
 HERE = Path(__file__).parent
 SAMPLE_APP = HERE / "sample_app"
@@ -29,6 +30,8 @@ RESULTS = HERE / "results"
 
 # diff = only the changes, rag = + related code, search = + the agents can search (what the app really does)
 MODES = ["diff", "rag", "search"]
+# holdout = not used while writing a change, to check that a better score isn't just made to fit the main set
+SETS = {"main": CASES, "holdout": HOLDOUT}
 REQUESTS_PER_MINUTE = 12  # the free tier allows 15, retries need some room too
 
 
@@ -112,7 +115,8 @@ async def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--name", required=True, help="results are saved in results/<name>.json")
     parser.add_argument("--modes", nargs="+", choices=MODES, default=MODES)
-    parser.add_argument("--cases", nargs="+", choices=[case.name for case in CASES], help="default: all")
+    parser.add_argument("--set", choices=SETS, default="main")
+    parser.add_argument("--cases", nargs="+", help="default: all")
     parser.add_argument("--runs", type=int, default=1, help="how often each case is reviewed, the answers vary")
     args = parser.parse_args()
     logging.getLogger("langchain_google_genai").setLevel(logging.ERROR)
@@ -132,7 +136,7 @@ async def main():
     todo = [
         (case, mode, run)
         for run in range(1, args.runs + 1)
-        for case in CASES
+        for case in SETS[args.set]
         for mode in args.modes
         if (case.name, mode, run) not in done and (not args.cases or case.name in args.cases)
     ]

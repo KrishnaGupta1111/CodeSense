@@ -54,22 +54,31 @@ npx smee-client --url <SMEE_URL> --target http://localhost:8000/webhooks/github
 Now every new PR, and every push to an open PR, is reviewed automatically.
 
 ## Evals: does it find real bugs?
-20 test pull requests with an answer key: 15 with planted bugs (19 bugs in total) and 5 clean ones. The same agents review each one
-in three ways. First baseline, one run, with `gemini-3.5-flash-lite`:
+Test pull requests with an answer key, reviewed by the same agents the app uses (`gemini-3.5-flash-lite`).
+
+**What does RAG add?** 20 pull requests: 15 with planted bugs (19 bugs) and 5 clean ones, one run per mode:
 
 | The agents get | Bugs found | visible in the diff | needs other code | Missing tests found | Precision | Tokens per PR |
 |---|---|---|---|---|---|---|
-| only the diff | 58% (11/19) | 73% (8/11) | 38% (3/8) | 40% (6/15) | 100% (17/17) | 3,288 |
+| only the diff | 63% (12/19) | 82% (9/11) | 38% (3/8) | 40% (6/15) | 100% (18/18) | 3,288 |
 | + related code (RAG) | **84% (16/19)** | 82% (9/11) | **88% (7/8)** | 53% (8/15) | 100% (24/24) | 6,154 |
-| + their own searches | **84% (16/19)** | 82% (9/11) | **88% (7/8)** | **87% (13/15)** | 94% (29/31) | 12,454 |
 
-RAG finds the bugs you can only see by knowing the rest of the repo. Letting the agents search found no extra bugs here, but it found
-more missing tests, for twice the tokens. It's a small set and the answers vary between runs, so treat small differences as noise.
+**How good is the whole app?** (RAG + the agents' own searches, two runs)
+
+| Pull requests | Bugs found | visible in the diff | needs other code | Missing tests found | Precision | Tokens per PR |
+|---|---|---|---|---|---|---|
+| the same 20 | 87% (33/38) | 82% (18/22) | 94% (15/16) | 83% (25/30) | 97% (58/60) | 11,635 |
+| 10 harder, unseen ones (14 bugs) | 54% (15/28) | 86% (12/14) | 21% (3/14) | 75% (12/16) | 87% (26/30) | 12,723 |
+
+The unseen set was written separately, to check that changes don't only fit the first 20. It shows the weak spot: bugs that need
+several steps through other files, like a changed password hash that locks out existing users. Both sets are small and answers vary
+between runs, so small differences are noise.
 
 ```powershell
 cd backend
-python -m evals.run --name my-run      # about 25 minutes on the free Gemini tier, continues where it stopped
-python -m evals.score my-run --details # the table, missed bugs and false alarms
+python -m evals.run --name my-run                 # on the free Gemini tier, continues where it stopped
+python -m evals.run --name my-run --set holdout   # the unseen pull requests
+python -m evals.score my-run --details            # the table, missed bugs and false alarms
 ```
 
 ## Project layout

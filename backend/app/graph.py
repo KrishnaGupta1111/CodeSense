@@ -1,7 +1,7 @@
 import logging
 import operator
+import re
 from datetime import datetime, timezone
-from difflib import SequenceMatcher
 from typing import Annotated, TypedDict
 
 from langgraph.graph import END, START, StateGraph
@@ -21,7 +21,10 @@ AGENTS: list[Agent] = ["security", "correctness", "testing"]
 CODE_EXTENSIONS = tuple(LANGUAGES)
 SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 NEARBY_LINES = 3  # two agents often point at lines next to each other for the same problem
-SIMILAR_TITLE = 0.6
+# share of words two findings must have in common to be the same problem. measured on our evals: 41 of 42 real duplicates
+# are at 45% or more, different problems at most at 44%. listing a bug twice is better than losing one
+SAME_PROBLEM = 0.45
+FILLER_WORDS = set("the and for this that with not from can are its which into has have does but when any all will was".split())
 SMALL_PR_LINES = 5  # fewer added lines of code than this: the related code is enough, no search tool
 
 
@@ -201,19 +204,21 @@ def merge_results(state: ReviewState) -> dict:
     return {"merged": merged}
 
 
+def finding_words(finding: AgentFinding) -> set[str]:
+    words = re.findall(r"[a-z]{3,}", f"{finding.title} {finding.explanation}".lower())
+    return {word[:6] for word in words if word not in FILLER_WORDS}  # so "injection" and "injected" count as the same word
+
+
 def is_duplicate(a: AgentFinding, b: AgentFinding) -> bool:
-    if a.file != b.file:
+    # one agent doesn't report the same problem twice, so two findings of it are two problems
+    if a.agent == b.agent or a.file != b.file or abs(a.line - b.line) > NEARBY_LINES:
         return False
     # a missing test is a different problem from the bug itself, even on the same line
     if (a.agent == "testing") != (b.agent == "testing"):
         return False
-    # agents word the same problem very differently, so the same line counts as the same problem
-    if a.line == b.line:
-        return True
-    return (
-        abs(a.line - b.line) <= NEARBY_LINES
-        and SequenceMatcher(None, a.title.lower(), b.title.lower()).ratio() >= SIMILAR_TITLE
-    )
+    words_a, words_b = finding_words(a), finding_words(b)
+    shared = len(words_a & words_b) / max(1, min(len(words_a), len(words_b)))
+    return shared >= SAME_PROBLEM
 
 
 def build_graph():

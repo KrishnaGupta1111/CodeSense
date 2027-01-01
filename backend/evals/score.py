@@ -2,8 +2,8 @@
 import argparse
 import json
 
-from evals.cases import CASES, Bug, Case
-from evals.run import MODES, RESULTS, apply_edits, read_sample_app
+from evals.cases import Bug, Case
+from evals.run import MODES, RESULTS, SETS, apply_edits, read_sample_app
 
 NEAR = 5  # lines. a missing check is often reported at the top of the function instead of the exact line
 
@@ -33,7 +33,7 @@ def is_missing_test(finding: dict, case: Case, after: dict[str, str]) -> bool:
 
 
 def score(reviews: list[dict], before: dict[str, str]) -> dict:
-    cases = {case.name: case for case in CASES}
+    cases = {case.name: case for cases in SETS.values() for case in cases}
     total = {"diff": 0, "repo": 0}
     found = {"diff": 0, "repo": 0}
     right = wrong = tests_needed = tests_found = 0
@@ -86,17 +86,19 @@ def percent(part: int, whole: int) -> str:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("name")
+    parser.add_argument("--set", choices=SETS, default="main")
     parser.add_argument("--details", action="store_true", help="list the missed bugs and false alarms")
     args = parser.parse_args()
 
     saved = json.loads((RESULTS / f"{args.name}.json").read_text(encoding="utf-8"))
     before = read_sample_app()
+    names = {case.name for case in SETS[args.set]}
     print(f"model: {saved['model']}\n")
     print("| Mode | Bugs found | visible in the diff | needs other code | Missing tests found | Precision | Tokens per PR |")
     print("|---|---|---|---|---|---|---|")
     scores = {}
     for mode in MODES:
-        reviews = [r for r in saved["reviews"] if r["mode"] == mode]
+        reviews = [r for r in saved["reviews"] if r["mode"] == mode and r["case"] in names]
         if not reviews:
             continue
         s = scores[mode] = score(reviews, before)

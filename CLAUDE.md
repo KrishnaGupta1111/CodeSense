@@ -156,8 +156,8 @@ MCP server, BYOK, deployment, CI, demo video.
 - Token optimizations copied from production reviewers (file filtering, diff-only, token budget, cache-friendly prompts,
   precise RAG, rule-based risk tiers). Our coordinator → specialists → dedupe design matches Cloudflare's production reviewer.
 - Index a repo on its first review; store the indexed commit SHA and re-index only if the default branch moved: no wasted embedding calls.
-- merge_results dedupes by same file + same line, or nearby line (≤3) + similar title (difflib ≥ 0.6); a Testing finding never
-  duplicates a bug; most severe kept, ties → security > correctness > testing. Deterministic and free, no LLM needed.
+- merge_results dedupes findings of different agents: same file, ≤3 lines apart, ≥45% shared words (the old "same line" rule deleted
+  real bugs, found by the evals); a Testing finding never duplicates a bug; most severe kept, ties → security > correctness > testing. Deterministic and free, no LLM needed.
 - Server-side sessions: cookie holds only a random session id; the user's GitHub token never reaches the browser.
 - Unique (repo, PR, head_sha) on reviews: duplicate webhook deliveries or double clicks don't trigger a second review of the same commit.
 - Check repo access with the user's own GitHub token before using the App's installation token; return 404 (not 403) so private repos aren't revealed.
@@ -224,7 +224,8 @@ MCP server, BYOK, deployment, CI, demo video.
 - `agent_runs` table: each agent saves its own status, searches, tokens and times while it works (live on the dashboard, and evals need
   them). A failed save never fails a review. Users see statuses and searches, not tokens or times.
 - Evals (`backend/evals`): 20 test PRs with answer keys, scored by rules (file, line within 5, keywords), no LLM judge. Same exam in 3
-  modes: diff, rag, search. Every prompt or merge change is measured with it, before and after.
+  modes: diff, rag, search. Every prompt or merge change is measured with it, before and after, also on 10 unseen PRs (`--set holdout`).
+- A longer correctness prompt was rejected: 33 -> 34 of 38 on known PRs, but 14 -> 12 of 28 on unseen ones.
 
 ## Current status
 - Step 0 done: 5 design docs in `docs/`, pushed to GitHub.
@@ -375,3 +376,10 @@ MCP server, BYOK, deployment, CI, demo video.
   Next branch, fix and measure: (1) merge_results dropped a real SQL injection, because its title was similar to another finding 2 lines
   away from the same agent; (2) the correctness agent repeats security's findings instead of its own (missing product crash, discount
   over 100, deleted product in cart_details are the 3 bugs still missed).
+  Merged to main as PR #15.
+- Branch `fix/missed-and-dropped-bugs` written: new duplicate rule in graph.py (D-63), evals/holdout.py (10 harder PRs, 14 bugs, written by a
+  separate agent) + `--set`, 3 result files. The correctness prompt was changed, measured and put back (D-64). Scores of the current version
+  (search mode, 2 runs): 33/38 bugs on the known PRs, 15/28 on the unseen ones (bugs that need other code only 3/14). Be honest with both
+  numbers on the resume. Verified: reviews 59/59, merge rule 9/9, all other backend suites pass.
+  Still missed every time: KeyError on item["product_id"] in checkout, password hash change locks out users, report ends at midnight.
+  Ideas to measure next: a stronger Gemini model, better retrieval for the callees of changed code.

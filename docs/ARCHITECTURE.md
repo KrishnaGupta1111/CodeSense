@@ -121,8 +121,8 @@ flowchart LR
 - **Agents** (LLM): same shared prompt, with each agent's task added at the end (cache-friendly). Each runs a small
   agent loop with two tools: `SearchCodebase(query)` (hybrid search, only code it doesn't have yet, **max 3 calls**) and
   `SubmitFindings(findings)`, which ends the loop with a Pydantic `list[Finding]`. Every turn must call one of the two.
-- **`merge_results`** (no LLM): merges the lists, removes duplicates (same file and same line, or nearby line with a
-  similar title; a missing test never duplicates a bug) and sorts high → low.
+- **`merge_results`** (no LLM): merges the lists, removes duplicates (two different agents, same file, at most 3 lines
+  apart and 45% of the words in common; a missing test never duplicates a bug) and sorts high → low.
 
 ### Rule-based risk tiers (Step 5, no LLM)
 | Condition | Effect |

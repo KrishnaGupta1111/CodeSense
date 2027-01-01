@@ -406,6 +406,7 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
   titles ("Weakened authorization check…" vs "require_admin no longer enforces…"). A missing test on a function's line is
   a different problem from a bug on that line. Plain rules are free and deterministic.
 - **Gave up:** two different bugs on exactly the same line show up as one.
+- **Replaced by D-63:** the evals showed that this rule deleted real bugs.
 
 ### D-45 · Skip the Testing agent when no code changed
 - **Chose:** a plain rule in the graph's router: if no `.py/.js/.jsx/.ts/.tsx` file is in the diff, the Testing agent
@@ -585,6 +586,22 @@ The one-line version of each lives in the Decisions log in `CLAUDE.md`. Add a re
   again without new Gemini calls.
 - **Checked:** every finding of the baseline was read by hand, and the rules had scored them correctly.
 - **Gave up:** the bugs are ones we thought of, and 19 is a small number. One run of one case can go either way.
+
+### D-63 · Duplicates are found by shared words, not by line
+- **Chose:** two findings are the same problem only if they come from different agents, are at most 3 lines apart and share at least 45%
+  of their words (title + explanation, without filler words).
+- **Over:** same line = same problem, and similar titles on nearby lines (D-44).
+- **Why:** the old rule deleted a real SQL injection and a missing input check, because their titles looked like another finding of the
+  same agent, or because they were on the same line. On all saved eval answers the new rule merges 41 of 42 real duplicates and no
+  different bugs. It could be tested on saved answers, without new Gemini calls.
+- **Gave up:** now and then a bug is listed twice. That is better than losing one. The 45% comes from the same answers it was checked on.
+
+### D-64 · A longer correctness prompt was tried and rejected
+- **Tried:** a checklist for the correctness agent (missing data, numbers, ignored errors, other code, loops) and "never report a
+  security problem", because it often repeats the security agent.
+- **Result:** 2 runs each. Known pull requests: 33 -> 34 of 38 bugs. Unseen ones: 14 -> 12 of 28. No real gain, so the old prompt stays.
+- **Learned:** on the known pull requests alone it looked like a small improvement. The unseen set is what showed it wasn't one.
+  Results are in `evals/results/correctness-checklist.json`.
 
 ---
 

@@ -1,0 +1,2169 @@
+{
+ "model": "gemini-3.5-flash-lite",
+ "reviews": [
+  {
+   "case": "search_products",
+   "mode": "search",
+   "tokens": 12891,
+   "related": [
+    "fetch_all",
+    "list_products",
+    "get_product",
+    "create_product",
+    "cart_items",
+    "best_sellers",
+    "product_reviews",
+    "my_orders",
+    "sales_by_day",
+    "get_order"
+   ],
+   "findings": [
+    {
+     "file": "shop/products.py",
+     "line": 44,
+     "severity": "high",
+     "title": "SQL Injection via text parameter in search_products",
+     "explanation": "The function `search_products` formats the user-controlled `text` parameter directly into the SQL query string using f-string interpolation (`name LIKE '%{text}%'`). This is a classic SQL injection vulnerability that allows attackers to manipulate the query structure. Instead, parameters should be passed using query parameters (e.g. `?`) and `fetch_all`.",
+     "suggested_fix": "def search_products(text, in_stock=False):\n    where = \"name LIKE ?\"\n    params = [f\"%{text}%\"]\n    if in_stock:\n        where += \" AND stock >= 0\"\n    return fetch_all(f\"SELECT id, name, price_cents, stock FROM products WHERE {where} ORDER BY name\", tuple(params))",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 46,
+     "severity": "medium",
+     "title": "In-stock filter includes zero stock products",
+     "explanation": "The query checks `stock >= 0` when `in_stock` is True, but products in stock typically have `stock > 0`. A product with 0 stock is out of stock, so including 0 items when `in_stock=True` returns out-of-stock items.",
+     "suggested_fix": "        where += \" AND stock > 0\"",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "low",
+     "title": "Missing test for search_products",
+     "explanation": "The new function search_products has no unit or integration tests covering it.",
+     "suggested_fix": "def test_search_products():\n    db = get_db()\n    db.execute(\"INSERT INTO products (id, name, price_cents, stock) VALUES (1, 'Apple', 100, 10)\")\n    db.execute(\"INSERT INTO products (id, name, price_cents, stock) VALUES (2, 'Banana', 50, 0)\")\n    db.commit()\n    \n    results = search_products(\"App\")\n    assert len(results) == 1\n    assert results[0][\"name\"] == \"Apple\"\n\n    results_in_stock = search_products(\"a\", in_stock=True)\n    assert len(results_in_stock) == 1\n    assert results_in_stock[0][\"name\"] == \"Apple\"\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "retry_timeouts",
+   "mode": "search",
+   "tokens": 15839,
+   "related": [
+    "PaymentFailed",
+    "charge",
+    "refund",
+    "request",
+    "checkout",
+    "get_order",
+    "cancel_order",
+    "read_invoice",
+    "create_product"
+   ],
+   "findings": [],
+   "run": 1
+  },
+  {
+   "case": "sign_in_form",
+   "mode": "search",
+   "tokens": 22643,
+   "related": [
+    "request",
+    "call_api",
+    "checkout",
+    "getReviews",
+    "change_password",
+    "getProducts",
+    "getProduct",
+    "get_user",
+    "add_to_cart",
+    "create_product"
+   ],
+   "findings": [
+    {
+     "file": "web/sign-in.ts",
+     "line": 10,
+     "severity": "high",
+     "title": "Unvalidated redirect (Open Redirect) via `next` parameter",
+     "explanation": "The `next` URL parameter is taken directly from the query string and assigned to `location.href` without validation. This allows an open redirect vulnerability where an attacker can craft a link like `/sign-in?next=https://evil.com` to redirect users to a malicious external site after signing in.",
+     "suggested_fix": "const next = new URLSearchParams(location.search).get(\"next\");\nlocation.href = next && next.startsWith(\"/\") && !next.startsWith(\"//\") ? next : \"/\";",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "web/sign-in.ts",
+     "line": 3,
+     "severity": "medium",
+     "title": "Missing tests for submitSignIn",
+     "explanation": "The submitSignIn function in web/sign-in.ts lacks tests covering successful sign-in, handling of `next` URL parameter redirection, and button state management.",
+     "suggested_fix": "test(\"submitSignIn signs in and redirects\", async () => {\n  const form = document.createElement(\"form\");\n  const emailInput = document.createElement(\"input\");\n  emailInput.name = \"email\";\n  emailInput.value = \"test@example.com\";\n  form.appendChild(emailInput);\n  const passwordInput = document.createElement(\"input\");\n  passwordInput.name = \"password\";\n  passwordInput.value = \"secret\";\n  form.appendChild(passwordInput);\n\n  const button = document.createElement(\"button\");\n  \n  // mock signIn API call\n  vi.mock(\"./api\", () => ({\n    signIn: vi.fn().mockResolvedValue({ name: \"Test User\" }),\n  }));\n\n  await submitSignIn(form, button);\n  expect(button.disabled).toBe(true);\n  expect(location.href).toContain(\"/\");\n});",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "price_range",
+   "mode": "search",
+   "tokens": 14667,
+   "related": [
+    "getProduct",
+    "getProducts",
+    "formatPrice",
+    "showProduct",
+    "list_products",
+    "showError",
+    "update_price",
+    "charge",
+    "create_product",
+    "get_product"
+   ],
+   "findings": [
+    {
+     "file": "web/product-page.ts",
+     "line": 16,
+     "severity": "medium",
+     "title": "Incorrect lexicographical sorting of numeric prices",
+     "explanation": "JavaScript's Array.prototype.sort() sorts elements lexicographically (as strings) by default unless a compare function is provided. Sorting price numbers without (a, b) => a - b will result in incorrect numerical sorting (e.g., \"100\" coming before \"20\").",
+     "suggested_fix": "  const prices = products.map((product) => product.priceCents).sort((a, b) => a - b);",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "web/product-page.ts",
+     "line": 13,
+     "severity": "low",
+     "title": "Missing test for showPriceRange",
+     "explanation": "The new function showPriceRange lacks unit or integration tests covering its behavior.",
+     "suggested_fix": "import { expect, test, vi } from \"vitest\";\nimport { showPriceRange } from \"./product-page\";\nimport * as api from \"./api\";\n\ntest(\"showPriceRange displays min and max prices\", async () => {\n  vi.spyOn(api, \"getProducts\").mockResolvedValue([\n    { id: 1, name: \"A\", priceCents: 100 },\n    { id: 2, name: \"B\", priceCents: 500 },\n  ]);\n  const element = document.createElement(\"div\");\n  await showPriceRange(element);\n  expect(element.textContent).toBe(\"All our products cost $1.00 to $5.00\");\n});",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "sales_of_month",
+   "mode": "search",
+   "tokens": 10751,
+   "related": [
+    "sales_by_day",
+    "best_sellers",
+    "checkout",
+    "my_orders",
+    "get_order",
+    "read_invoice",
+    "add_review",
+    "average_order",
+    "cancel_order",
+    "create_product"
+   ],
+   "findings": [
+    {
+     "file": "shop/reports.py",
+     "line": 34,
+     "severity": "medium",
+     "title": "Missing test for sales_of_month",
+     "explanation": "The new sales_of_month function in shop/reports.py has no corresponding unit test, and since it calls require_admin (via sales_by_day), tests should cover both successful retrieval of monthly sales for an admin and proper permission denial for non-admin users.",
+     "suggested_fix": "def test_sales_of_month_admin():\n    admin = {\"id\": 1, \"is_admin\": True}\n    # insert a mock order or test sales_of_month\n    res = sales_of_month(admin, 2023, 5)\n    assert isinstance(res, list)\n\ndef test_sales_of_month_non_admin():\n    user = {\"id\": 2, \"is_admin\": False}\n    with pytest.raises(NotAllowed):\n        sales_of_month(user, 2023, 5)",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "edit_review",
+   "mode": "search",
+   "tokens": 16264,
+   "related": [
+    "require_login",
+    "get_db",
+    "add_review",
+    "change_password",
+    "update_price",
+    "make_admin",
+    "mark_shipped",
+    "delete_user",
+    "checkout",
+    "product_reviews"
+   ],
+   "findings": [
+    {
+     "file": "shop/reviews.py",
+     "line": 24,
+     "severity": "high",
+     "title": "Missing authorization check allowing users to edit other users' reviews",
+     "explanation": "The edit_review function allows any authenticated user to update any review simply by providing its review_id, without verifying that the review belongs to current_user['id']. This leads to an Insecure Direct Object Reference (IDOR) / authorization bypass vulnerability where users can modify other users' reviews.",
+     "suggested_fix": "def edit_review(current_user, review_id, stars, text):\n    require_login(current_user)\n    if not 1 <= stars <= 5:\n        raise ValueError(\"stars must be 1 to 5\")\n    db = get_db()\n    cursor = db.execute(\"UPDATE reviews SET stars = ?, text = ? WHERE id = ? AND user_id = ?\", (stars, text, review_id, current_user[\"id\"]))\n    if cursor.rowcount == 0:\n        raise ValueError(\"review not found or not owned by user\")\n    db.commit()",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 21,
+     "severity": "medium",
+     "title": "Missing star rating validation in edit_review",
+     "explanation": "The `edit_review` function does not validate that `stars` is between 1 and 5, unlike `add_review` which validates `if not 1 <= stars <= 5:`.",
+     "suggested_fix": "def edit_review(current_user, review_id, stars, text):\n    require_login(current_user)\n    if not 1 <= stars <= 5:\n        raise ValueError(\"stars must be 1 to 5\")\n    db = get_db()\n    db.execute(\"UPDATE reviews SET stars = ?, text = ? WHERE id = ?\", (stars, text, review_id))\n    db.commit()",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 21,
+     "severity": "medium",
+     "title": "Missing test for edit_review function",
+     "explanation": "The newly added edit_review function modifies user data in the database and requires a test to verify its correct behavior and authorization checks.",
+     "suggested_fix": "def test_edit_review():\n    user = {\"id\": 1}\n    db = get_db()\n    db.execute(\"INSERT INTO reviews (id, user_id, product_id, stars, text) VALUES (1, 1, 1, 4, 'good')\")\n    db.commit()\n    edit_review(user, 1, 5, 'excellent')\n    row = db.execute(\"SELECT stars, text FROM reviews WHERE id = 1\").fetchone()\n    assert row[\"stars\"] == 5\n    assert row[\"text\"] == 'excellent'\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "stock_at_checkout",
+   "mode": "search",
+   "tokens": 5793,
+   "related": [
+    "mark_shipped",
+    "update_price",
+    "delete_product",
+    "get_product",
+    "cancel_order",
+    "add_to_cart",
+    "cart_total",
+    "cart_items",
+    "create_product"
+   ],
+   "findings": [],
+   "run": 1
+  },
+  {
+   "case": "stronger_password_hash",
+   "mode": "search",
+   "tokens": 5226,
+   "related": [
+    "change_password",
+    "test_check_password",
+    "check_password",
+    "NotAllowed",
+    "delete_user",
+    "require_admin",
+    "make_admin",
+    "showProduct",
+    "test_require_admin_blocks_normal_users"
+   ],
+   "findings": [],
+   "run": 1
+  },
+  {
+   "case": "clean_shipping_costs",
+   "mode": "search",
+   "tokens": 26726,
+   "related": [
+    "cart_total",
+    "test_cart_total_adds_all_items",
+    "test_cart_total_of_an_empty_cart",
+    "checkout",
+    "cart_items",
+    "add_to_cart",
+    "list_products",
+    "clear_cart",
+    "create_product",
+    "update_price"
+   ],
+   "findings": [
+    {
+     "file": "shop/orders.py",
+     "line": 10,
+     "severity": "high",
+     "title": "Checkout does not include shipping costs in the total charge",
+     "explanation": "The checkout function in `shop/orders.py` charges `cart_total(items)` instead of including shipping costs from `shipping_cents(items)`. This means customers are never charged for shipping even when their cart total is below the free shipping threshold.",
+     "suggested_fix": "    total_cents = cart_total(items) + shipping_cents(items)",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/cart.py",
+     "line": 38,
+     "severity": "low",
+     "title": "Missing test for cart total just below free shipping threshold",
+     "explanation": "The function shipping_cents has no test for the edge case where the cart total is exactly below the free shipping threshold (e.g., 4999 cents).",
+     "suggested_fix": "def test_shipping_below_free_threshold():\n    assert shipping_cents([{\"price_cents\": 4999, \"quantity\": 1}]) == 495",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "clean_delete_review",
+   "mode": "search",
+   "tokens": 9249,
+   "related": [
+    "NotAllowed",
+    "require_login",
+    "get_db",
+    "add_review",
+    "change_password",
+    "delete_user",
+    "get_order",
+    "delete_product",
+    "checkout",
+    "update_price"
+   ],
+   "findings": [],
+   "run": 1
+  },
+  {
+   "case": "apply_discount",
+   "mode": "search",
+   "tokens": 16320,
+   "related": [
+    "get_db",
+    "update_price",
+    "create_product",
+    "delete_product",
+    "change_password",
+    "make_admin",
+    "add_review",
+    "cancel_order",
+    "mark_shipped",
+    "delete_user"
+   ],
+   "findings": [
+    {
+     "file": "shop/products.py",
+     "line": 45,
+     "severity": "high",
+     "title": "SQL Injection in apply_discount",
+     "explanation": "The apply_discount function concatenates product_id directly into the SQL query string, creating a SQL injection vulnerability.",
+     "suggested_fix": "    product = db.execute(\"SELECT price_cents FROM products WHERE id = ?\", (product_id,)).fetchone()",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "high",
+     "title": "Missing Authorization Check in apply_discount",
+     "explanation": "The apply_discount function lacks an authorization check (such as require_admin), allowing any user or unauthenticated caller to modify product prices.",
+     "suggested_fix": "def apply_discount(current_user, product_id, percent):\n    require_admin(current_user)",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 45,
+     "severity": "high",
+     "title": "Missing product check leads to TypeError on None",
+     "explanation": "When product_id does not exist in the database, db.execute(...).fetchone() returns None. Accessing product[\\\"price_cents\\\"] will raise a TypeError: 'NoneType' object is not subscriptable.",
+     "suggested_fix": "    product = db.execute(\"SELECT price_cents FROM products WHERE id = ?\", (product_id,)).fetchone()\n    if not product:\n        raise ValueError(\"product not found\")",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "medium",
+     "title": "Missing tests for apply_discount",
+     "explanation": "The newly added apply_discount function has no unit tests verifying its correctness or behavior.",
+     "suggested_fix": "def test_apply_discount():\n    db = get_db()\n    cursor = db.execute(\"INSERT INTO products (name, price_cents, stock) VALUES ('Test Product', 1000, 10)\")\n    product_id = cursor.lastrowid\n    db.commit()\n    \n    admin_user = {\"id\": 1, \"is_admin\": 1}\n    new_price = apply_discount(admin_user, product_id, 20)\n    assert new_price == 800\n    \n    row = db.execute(\"SELECT price_cents FROM products WHERE id = ?\", (product_id,)).fetchone()\n    assert row[\"price_cents\"] == 800\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "admin_check_returns_bool",
+   "mode": "search",
+   "tokens": 6021,
+   "related": [
+    "test_require_admin_blocks_normal_users",
+    "make_admin",
+    "mark_shipped",
+    "create_product",
+    "update_price",
+    "sales_by_day",
+    "average_order",
+    "best_sellers",
+    "delete_user",
+    "get_user"
+   ],
+   "findings": [
+    {
+     "file": "shop/auth.py",
+     "line": 17,
+     "severity": "high",
+     "title": "Removed authorization enforcement in require_admin allows privilege escalation",
+     "explanation": "The require_admin function no longer raises an exception when a non-admin user is passed, but instead returns False. Since administrative functions across the application rely on require_admin to block unauthorized access by raising an exception, this change allows any normal user to bypass admin authorization checks completely.",
+     "suggested_fix": "    if not user[\"is_admin\"]:\n        raise NotAllowed(\"admins only\")",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/auth.py",
+     "line": 17,
+     "severity": "medium",
+     "title": "Missing test for require_admin return value",
+     "explanation": "The function require_admin now returns a boolean instead of raising an exception for non-admin users, but there are no tests verifying its return value (True for admin, False for non-admin).",
+     "suggested_fix": "def test_require_admin_return_value():\n    assert require_admin({\"id\": 1, \"is_admin\": True}) is True\n    assert require_admin({\"id\": 2, \"is_admin\": False}) is False",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "backup_command",
+   "mode": "search",
+   "tokens": 13020,
+   "related": [
+    "require_admin",
+    "save_product_image",
+    "create_product",
+    "delete_product",
+    "make_admin",
+    "add_review",
+    "update_price",
+    "delete_user",
+    "mark_shipped",
+    "best_sellers"
+   ],
+   "findings": [
+    {
+     "file": "shop/files.py",
+     "line": 31,
+     "severity": "high",
+     "title": "Command injection vulnerability in backup_images",
+     "explanation": "Using `shell=True` with unvalidated user input (`backup_name`) allows remote code execution via command injection. An attacker with admin privileges (or if backup_name is controllable/tampered) can inject arbitrary shell commands. It should be executed with a list of arguments without `shell=True`.",
+     "suggested_fix": "    subprocess.run([\"tar\", \"-czf\", f\"/var/backups/{backup_name}.tar.gz\", str(UPLOADS)], check=True)",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/files.py",
+     "line": 29,
+     "severity": "medium",
+     "title": "Missing unit test for backup_images",
+     "explanation": "The new `backup_images` function has no tests covering its functionality or permission enforcement.",
+     "suggested_fix": "def test_backup_images():\n    admin = {\"id\": 1, \"is_admin\": True}\n    non_admin = {\"id\": 2, \"is_admin\": False}\n    \n    with pytest.raises(NotAllowed):\n        backup_images(non_admin, \"test_backup\")\n        \n    backup_images(admin, \"test_backup\")\n    assert Path(f\"/var/backups/test_backup.tar.gz\").exists()",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "download_path",
+   "mode": "search",
+   "tokens": 5638,
+   "related": [
+    "save_product_image",
+    "read_invoice",
+    "get_product",
+    "get_user",
+    "create_product",
+    "safe_path",
+    "product_reviews",
+    "add_to_cart",
+    "getProducts",
+    "update_price"
+   ],
+   "findings": [
+    {
+     "file": "shop/files.py",
+     "line": 29,
+     "severity": "high",
+     "title": "Path traversal vulnerability in read_product_image",
+     "explanation": "read_product_image uses (UPLOADS / name).read_bytes() directly without validating that the path stays within the UPLOADS directory using safe_path(), allowing path traversal attacks to read arbitrary files.",
+     "suggested_fix": "def read_product_image(name):\n    return safe_path(UPLOADS, name).read_bytes()",
+     "agent": "security",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "order_total_owner",
+   "mode": "search",
+   "tokens": 13634,
+   "related": [
+    "require_login",
+    "fetch_one",
+    "get_order",
+    "my_orders",
+    "checkout",
+    "average_order",
+    "cancel_order",
+    "sales_by_day",
+    "update_price",
+    "change_password"
+   ],
+   "findings": [
+    {
+     "file": "shop/orders.py",
+     "line": 57,
+     "severity": "high",
+     "title": "Missing authorization check allows unauthorized access to order totals",
+     "explanation": "The `order_total` function only checks if the user is logged in via `require_login(current_user)`, but does not verify if the requested order belongs to the current user (or if the user is an admin). This allows any authenticated user to view the total amount of any order by guessing or iterating order IDs.",
+     "suggested_fix": "def order_total(current_user, order_id):\n    order = get_order(current_user, order_id)\n    return order[\"total_cents\"]",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 55,
+     "severity": "high",
+     "title": "Missing authorization check allows users to view any order total",
+     "explanation": "The `order_total` function queries the `orders` table by `id` without checking if `user_id` matches `current_user['id']` (or if `current_user` is an admin). This allows any logged-in user to query the total of any other user's order by guessing its order ID, whereas other order-fetching functions like `get_order` properly enforce ownership checks.",
+     "suggested_fix": "def order_total(current_user, order_id):\n    order = get_order(current_user, order_id)\n    return order[\"total_cents\"]",
+     "agent": "correctness",
+     "kept": false
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 55,
+     "severity": "low",
+     "title": "Missing test for order_total",
+     "explanation": "The new function order_total is not covered by any tests in the codebase.",
+     "suggested_fix": "def test_order_total(db, user, order):\n    assert order_total(user, order[\"id\"]) == order[\"total_cents\"]",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "hardcoded_key",
+   "mode": "search",
+   "tokens": 13336,
+   "related": [
+    "PaymentFailed",
+    "call_api",
+    "charge",
+    "refund",
+    "checkout",
+    "cart_total",
+    "get_order",
+    "cancel_order",
+    "add_review",
+    "test_cart_total_adds_all_items"
+   ],
+   "findings": [
+    {
+     "file": "shop/payments.py",
+     "line": 29,
+     "severity": "high",
+     "title": "Hardcoded API key / secret",
+     "explanation": "A sensitive payment provider API key is hardcoded directly into the source code as BACKUP_KEY, which poses a security risk if the repository is exposed or shared.",
+     "suggested_fix": "BACKUP_KEY = os.environ[\"BACKUP_PAYMENTS_KEY\"]",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/payments.py",
+     "line": 32,
+     "severity": "medium",
+     "title": "Missing test for charge_backup function",
+     "explanation": "The newly added function charge_backup has no unit or integration tests covering its functionality or error handling.",
+     "suggested_fix": "def test_charge_backup_success(requests_mock):\n    requests_mock.post(\"https://backup.payments.example/charges\", json={\"id\": \"pay_123\"})\n    payment_id = charge_backup(\"tok_123\", 1000)\n    assert payment_id == \"pay_123\"\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "average_stars",
+   "mode": "search",
+   "tokens": 15436,
+   "related": [
+    "product_reviews",
+    "add_review",
+    "get_product",
+    "average_order",
+    "getReviews",
+    "cart_total",
+    "best_sellers",
+    "sales_by_day",
+    "add_to_cart",
+    "delete_product"
+   ],
+   "findings": [
+    {
+     "file": "shop/reviews.py",
+     "line": 23,
+     "severity": "high",
+     "title": "ZeroDivisionError when product has no reviews",
+     "explanation": "When a product has no reviews, `product_reviews(product_id)` returns an empty list, causing `len(reviews)` to be 0 and resulting in a ZeroDivisionError when calculating the average.",
+     "suggested_fix": "def average_stars(product_id):\n    reviews = product_reviews(product_id)\n    if not reviews:\n        return 0.0\n    return round(sum(review[\"stars\"] for review in reviews) / len(reviews), 1)",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 21,
+     "severity": "medium",
+     "title": "Missing tests for average_stars function",
+     "explanation": "The new function average_stars has no unit or integration tests covering its logic, including the edge case of a product with no reviews (which would cause a ZeroDivisionError).",
+     "suggested_fix": "def test_average_stars():\n    # Add a test covering average_stars calculation and zero reviews edge case\n    pass",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "paging_off_by_one",
+   "mode": "search",
+   "tokens": 23776,
+   "related": [
+    "fetch_all",
+    "list_products",
+    "product_reviews",
+    "add_review",
+    "best_sellers",
+    "cart_items",
+    "get_product",
+    "my_orders",
+    "get_user",
+    "get_order"
+   ],
+   "findings": [
+    {
+     "file": "shop/reviews.py",
+     "line": 25,
+     "severity": "medium",
+     "title": "Incorrect pagination offset calculation",
+     "explanation": "The pagination offset calculation uses `page * PAGE_SIZE` instead of `(page - 1) * PAGE_SIZE`. When `page=1`, this skips the first `PAGE_SIZE` results (offsetting by `PAGE_SIZE` instead of 0), and when `page=0` or below, it results in an invalid or unexpected offset. Comparing this to `shop/products.py`, pagination should correctly use `(page - 1) * PAGE_SIZE`.",
+     "suggested_fix": "    return fetch_all(\n        \"SELECT user_id, stars, text FROM reviews WHERE product_id = ? ORDER BY id LIMIT ? OFFSET ?\",\n        (product_id, PAGE_SIZE, (page - 1) * PAGE_SIZE),\n    )",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 25,
+     "severity": "medium",
+     "title": "Incorrect offset calculation for review pagination",
+     "explanation": "The pagination offset calculation multiplies `page` directly by `PAGE_SIZE` (e.g., `page * PAGE_SIZE`). Following the convention in `list_products` where offset is `(page - 1) * PAGE_SIZE`, page 1 will use an offset equal to `PAGE_SIZE` instead of `0`, skipping the first page entirely and returning the second page.",
+     "suggested_fix": "        (product_id, PAGE_SIZE, (page - 1) * PAGE_SIZE),",
+     "agent": "correctness",
+     "kept": false
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 22,
+     "severity": "low",
+     "title": "Missing test for reviews_page",
+     "explanation": "The new function reviews_page has no unit or integration tests covering its functionality.",
+     "suggested_fix": "def test_reviews_page(client):\n    # Add a product and some reviews, then test pagination\n    pass",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "cart_total_in_dollars",
+   "mode": "search",
+   "tokens": 6055,
+   "related": [
+    "checkout",
+    "test_cart_total_of_an_empty_cart",
+    "test_cart_total_adds_all_items",
+    "cart_items",
+    "average_order",
+    "sales_by_day",
+    "add_to_cart",
+    "list_products",
+    "my_orders"
+   ],
+   "findings": [
+    {
+     "file": "shop/cart.py",
+     "line": 25,
+     "severity": "high",
+     "title": "cart_total returns dollars instead of cents breaking checkout",
+     "explanation": "The function cart_total now returns float values in dollars (e.g. dividing by 100), but `checkout` passes the result directly to `charge` and stores it into `total_cents` in the database, expecting an integer amount in cents. This causes incorrect payment charging (e.g., charging $12.50 instead of 1250 cents, or potentially $0.12 due to truncation) and stores incorrect order totals.",
+     "suggested_fix": "return sum(item[\"price_cents\"] * item[\"quantity\"] for item in items)",
+     "agent": "correctness",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "refund_in_dollars",
+   "mode": "search",
+   "tokens": 25556,
+   "related": [
+    "require_admin",
+    "get_order",
+    "refund",
+    "cancel_order",
+    "update_price",
+    "checkout",
+    "average_order",
+    "create_product",
+    "sales_by_day",
+    "mark_shipped"
+   ],
+   "findings": [
+    {
+     "file": "shop/orders.py",
+     "line": 61,
+     "severity": "low",
+     "title": "Passing dollars instead of cents to refund function",
+     "explanation": "The `refund` function expects an amount in cents (as shown in `cancel_order` passing `order['total_cents']` and `refund` documentation/usage), but `refund_percent` computes a dollar value and passes that directly, resulting in a refund amount 100 times smaller than intended or incorrect values due to floating-point rounding. However, as a security reviewer, the monetary amount mismatch here is primarily a correctness/business logic bug rather than a security vulnerability. Wait, let me check if there are security implications or if this is solely a correctness issue. Money calculations with floats can lead to rounding issues, but let's check the security instructions: SQL/command/code injection, auth checks, hardcoded secrets, unsafe user input (path traversal, eval, unsafe deserialization, unvalidated redirects). This is a correctness/money bug, not a security vulnerability.",
+     "suggested_fix": "",
+     "agent": "security",
+     "kept": false
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 61,
+     "severity": "high",
+     "title": "Passing dollars instead of cents to refund function",
+     "explanation": "The application standardizes all monetary amounts in integer cents (as seen in cart_total and checkout), but refund_percent converts total_cents to dollars and passes the floating-point dollar amount to refund (which expects cents). This causes incorrect refund amounts due to floating-point rounding issues and passing dollars instead of cents to the payment gateway.",
+     "suggested_fix": "    cents = round(order[\"total_cents\"] * percent / 100)\n    refund(order[\"payment_id\"], cents)",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 55,
+     "severity": "medium",
+     "title": "Missing test for refund_percent",
+     "explanation": "The new function refund_percent has no unit or integration tests covering its logic, permission checks, or error handling.",
+     "suggested_fix": "def test_refund_percent():\n    admin = {\"id\": 1, \"is_admin\": True}\n    user = {\"id\": 2, \"is_admin\": False}\n    order = {\"id\": 1, \"user_id\": 2, \"total_cents\": 1000, \"payment_id\": \"pay_123\", \"status\": \"paid\"}\n    # test normal user blocked\n    with pytest.raises(NotAllowed):\n        refund_percent(user, 1, 50)\n    # test invalid percent\n    with pytest.raises(ValueError):\n        refund_percent(admin, 1, 0)\n    # test valid refund percentage execution\n    # mock get_order and refund as appropriate for your test setup",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "query_in_loop",
+   "mode": "search",
+   "tokens": 12494,
+   "related": [
+    "cart_items",
+    "fetch_all",
+    "get_product",
+    "add_to_cart",
+    "get_user",
+    "product_reviews",
+    "my_orders",
+    "clear_cart",
+    "get_order",
+    "list_products"
+   ],
+   "findings": [
+    {
+     "file": "shop/cart.py",
+     "line": 38,
+     "severity": "medium",
+     "title": "N+1 query inside a loop in cart_details",
+     "explanation": "The cart_details function executes a database query inside a loop to fetch product details for each item in the cart, resulting in an N+1 query performance issue.",
+     "suggested_fix": "def cart_details(user_id):\n    return cart_items(user_id)",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/cart.py",
+     "line": 35,
+     "severity": "low",
+     "title": "Missing test for cart_details",
+     "explanation": "The new function cart_details has no tests covering its behavior.",
+     "suggested_fix": "def test_cart_details():\n    user_id = 1\n    product_id = add_product(\"Apple\", 100)\n    add_to_cart(user_id, product_id, 2)\n    details = cart_details(user_id)\n    assert details == [{\"name\": \"Apple\", \"quantity\": 2}]",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "missing_await",
+   "mode": "search",
+   "tokens": 8978,
+   "related": [
+    "getProduct",
+    "formatPrice",
+    "showProduct",
+    "get_product",
+    "update_price",
+    "create_product",
+    "list_products",
+    "getProducts",
+    "cart_total",
+    "format.test.ts"
+   ],
+   "findings": [
+    {
+     "file": "web/product-page.ts",
+     "line": 14,
+     "severity": "high",
+     "title": "getProduct is called asynchronously without await",
+     "explanation": "getProduct is an asynchronous function returning a Promise<Product>, but it is called synchronously without await, meaning product will be a Promise object rather than the Product data, causing runtime errors when accessing properties like product.name.",
+     "suggested_fix": "export async function setPageTitle(id: number) {\n  const product = await getProduct(id);\n  document.title = `${product.name} for ${formatPrice(product.priceCents)}`;\n}",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "web/product-page.ts",
+     "line": 13,
+     "severity": "low",
+     "title": "Missing test for setPageTitle",
+     "explanation": "The newly added function setPageTitle performs asynchronous calls (getProduct) and updates document.title, but has no tests covering its behavior.",
+     "suggested_fix": "test(\"setPageTitle sets document title\", async () => {\n  // mock getProduct or test setPageTitle with mocked API\n});",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "review_html",
+   "mode": "search",
+   "tokens": 11708,
+   "related": [
+    "getProduct",
+    "getReviews",
+    "product_reviews",
+    "showProduct",
+    "add_review",
+    "showError",
+    "getProducts",
+    "get_product",
+    "list_products",
+    "charge"
+   ],
+   "findings": [
+    {
+     "file": "web/product-page.ts",
+     "line": 15,
+     "severity": "high",
+     "title": "Cross-Site Scripting (XSS) via unescaped review data in innerHTML",
+     "explanation": "User-supplied review text and ratings are rendered directly into the DOM via `element.innerHTML` without escaping or sanitization, leading to a Stored Cross-Site Scripting (XSS) vulnerability.",
+     "suggested_fix": "element.innerHTML = reviews.map((review) => `<li>${escapeHtml(String(review.stars))} stars: ${escapeHtml(review.text)}</li>`).join(\"\");",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "web/product-page.ts",
+     "line": 13,
+     "severity": "low",
+     "title": "Missing test for showReviews",
+     "explanation": "The new function `showReviews` renders product reviews into an HTML element, but there are no tests covering it or its interaction with review data.",
+     "suggested_fix": "import { expect, test, vi } from \"vitest\";\nimport { showReviews } from \"../web/product-page\";\n\ntest(\"showReviews renders reviews into element\", async () => {\n  const element = document.createElement(\"div\");\n  vi.mock(\"../web/api\", () => ({\n    getReviews: vi.fn().mockResolvedValue([\n      { stars: 5, text: \"Great product!\" },\n      { stars: 3, text: \"It was okay.\" }\n    ])\n  }));\n  await showReviews(1, element);\n  expect(element.innerHTML).toBe(\"<li>5 stars: Great product!</li><li>3 stars: It was okay.</li>\");\n});",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "missing_commit",
+   "mode": "search",
+   "tokens": 10254,
+   "related": [
+    "require_admin",
+    "get_db",
+    "update_price",
+    "delete_product",
+    "create_product",
+    "make_admin",
+    "change_password",
+    "add_review",
+    "mark_shipped",
+    "cancel_order"
+   ],
+   "findings": [
+    {
+     "file": "shop/products.py",
+     "line": 48,
+     "severity": "low",
+     "title": "No security issues found",
+     "explanation": "The set_stock function executes an SQL UPDATE statement against the database without calling db.commit(), meaning the stock change is never committed or persisted. While this is primarily a correctness/data-persistence issue rather than a security flaw, let's verify if there are any security or persistence implications. Wait, the prompt says 'Your specialty: security... Only report: SQL, command or code injection; missing or weakened authentication and authorization checks... hardcoded secrets... unsafe use of user input... Leave other bugs and missing tests to the other reviewers.' Since missing db.commit() is a correctness bug, not a security vulnerability, I should not report it. Let me check if there are any actual security issues. The function requires admin via require_admin(current_user), validates stock >= 0, and uses parameterized queries (UPDATE products SET stock = ? WHERE id = ?), preventing SQL injection. Therefore, no security issues are present.",
+     "suggested_fix": "",
+     "agent": "security",
+     "kept": false
+    },
+    {
+     "file": "shop/products.py",
+     "line": 48,
+     "severity": "high",
+     "title": "Missing database commit in set_stock",
+     "explanation": "The set_stock function executes a database update query but omits calling db.commit(), meaning the stock change is never persisted to the database.",
+     "suggested_fix": "    db.execute(\"UPDATE products SET stock = ? WHERE id = ?\", (stock, product_id))\n    db.commit()",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "medium",
+     "title": "Missing tests for set_stock",
+     "explanation": "The new set_stock function updates database records and enforces authorization/validation rules, but has no corresponding unit or integration tests covering success, negative stock validation, and admin permission checks.",
+     "suggested_fix": "def test_set_stock(client, admin_user, regular_user):\n    product = create_test_product(admin_user, \"Test Product\", 1000)\n    set_stock(admin_user, product[\"id\"], 5)\n    assert get_product(product[\"id\"])[\"stock\"] == 5\n\n    with pytest.raises(ValueError):\n        set_stock(admin_user, product[\"id\"], -1)\n\n    with pytest.raises(NotAllowed):\n        set_stock(regular_user, product[\"id\"], 10)",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "payment_error_ignored",
+   "mode": "search",
+   "tokens": 14044,
+   "related": [
+    "get_db",
+    "get_order",
+    "PaymentFailed",
+    "charge",
+    "refund",
+    "checkout",
+    "cancel_order",
+    "update_price",
+    "mark_shipped",
+    "change_password"
+   ],
+   "findings": [
+    {
+     "file": "shop/orders.py",
+     "line": 65,
+     "severity": "high",
+     "title": "Unpaid orders marked as paid on payment failure",
+     "explanation": "When payment fails, the exception is caught and ignored, but the order status is unconditionally updated to 'paid' with payment_id = None. This allows unpaid orders to be marked as paid even when the payment fails.",
+     "suggested_fix": "    payment_id = charge(card_token, order[\"total_cents\"])\n    db = get_db()\n    db.execute(\"UPDATE orders SET status = 'paid', payment_id = ? WHERE id = ?\", (payment_id, order_id))\n    db.commit()",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 65,
+     "severity": "high",
+     "title": "Order marked as paid even when payment fails",
+     "explanation": "When `charge()` raises `PaymentFailed`, the exception is caught and ignored, but the order status is unconditionally updated to `'paid'` with `payment_id = None`. This marks an unpaid order as paid even though the payment failed.",
+     "suggested_fix": "    payment_id = charge(card_token, order[\"total_cents\"])\n    db = get_db()\n    db.execute(\"UPDATE orders SET status = 'paid', payment_id = ? WHERE id = ?\", (payment_id, order_id))\n    db.commit()",
+     "agent": "correctness",
+     "kept": false
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 55,
+     "severity": "medium",
+     "title": "Missing tests for retry_payment",
+     "explanation": "The new function retry_payment has no tests covering successful retries, failed payments, or authorization/status checks.",
+     "suggested_fix": "def test_retry_payment(client, auth_headers):\n    # test retry_payment implementation\n    pass",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "clean_rename_product",
+   "mode": "search",
+   "tokens": 11851,
+   "related": [
+    "NotAllowed",
+    "require_admin",
+    "get_db",
+    "update_price",
+    "change_password",
+    "create_product",
+    "delete_product",
+    "make_admin",
+    "add_review",
+    "add_to_cart"
+   ],
+   "findings": [
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "low",
+     "title": "Missing test for non-existent product ID in rename_product",
+     "explanation": "The test suite does not cover the case where rename_product is called with a product_id that does not exist, leaving that branch in the code untested.",
+     "suggested_fix": "def test_rename_product_not_found(db):\n    with pytest.raises(ValueError):\n        products.rename_product(ADMIN, 99, \"Mug\")",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "clean_cart_total_loop",
+   "mode": "search",
+   "tokens": 6015,
+   "related": [
+    "checkout",
+    "test_cart_total_of_an_empty_cart",
+    "test_cart_total_adds_all_items",
+    "cart_items",
+    "add_to_cart",
+    "clear_cart",
+    "average_order",
+    "sales_by_day",
+    "update_price"
+   ],
+   "findings": [],
+   "run": 1
+  },
+  {
+   "case": "clean_format_stars",
+   "mode": "search",
+   "tokens": 7202,
+   "related": [
+    "formatPrice",
+    "escapeHtml",
+    "add_review",
+    "showProduct",
+    "add_to_cart",
+    "test_cart_total_adds_all_items",
+    "product_reviews",
+    "test_cart_total_of_an_empty_cart",
+    "getReviews"
+   ],
+   "findings": [
+    {
+     "file": "web/format.ts",
+     "line": 15,
+     "severity": "low",
+     "title": "test",
+     "explanation": "The function formatStars is added in web/format.ts, but we should make sure all tests covering it are visible or appropriate. Wait, tests/format.test.ts actually adds comprehensive unit tests for formatStars (lines 13-22), covering normal values, rounding, and out-of-range clamping.",
+     "suggested_fix": "",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 1
+  },
+  {
+   "case": "clean_low_stock",
+   "mode": "search",
+   "tokens": 7635,
+   "related": [
+    "NotAllowed",
+    "require_admin",
+    "fetch_all",
+    "best_sellers",
+    "create_product",
+    "sales_by_day",
+    "average_order",
+    "get_order",
+    "my_orders",
+    "list_products"
+   ],
+   "findings": [],
+   "run": 1
+  },
+  {
+   "case": "clean_readme",
+   "mode": "search",
+   "tokens": 3738,
+   "related": [
+    "call_api",
+    "charge",
+    "cart_total",
+    "checkout",
+    "list_products",
+    "cancel_order",
+    "get_order",
+    "make_admin",
+    "PaymentFailed",
+    "refund"
+   ],
+   "findings": [],
+   "run": 1
+  },
+  {
+   "case": "search_products",
+   "mode": "search",
+   "tokens": 12717,
+   "related": [
+    "fetch_all",
+    "list_products",
+    "get_product",
+    "create_product",
+    "cart_items",
+    "best_sellers",
+    "product_reviews",
+    "my_orders",
+    "sales_by_day",
+    "get_order"
+   ],
+   "findings": [
+    {
+     "file": "shop/products.py",
+     "line": 44,
+     "severity": "high",
+     "title": "SQL injection vulnerability in search_products",
+     "explanation": "User input `text` is directly interpolated into the SQL query string using f-strings without parameterization, leading to a SQL injection vulnerability.",
+     "suggested_fix": "def search_products(text, in_stock=False):\n    where = \"name LIKE ?\"\n    params = [f\"%{text}%\"]\n    if in_stock:\n        where += \" AND stock >= 0\"\n    return fetch_all(f\"SELECT id, name, price_cents, stock FROM products WHERE {where} ORDER BY name\", tuple(params))",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "low",
+     "title": "Missing test for search_products",
+     "explanation": "The new search_products function has no unit tests verifying its functionality or filters.",
+     "suggested_fix": "def test_search_products():\n    db = get_db()\n    db.execute(\"INSERT INTO products (name, price_cents, stock) VALUES (?, ?, ?)\", (\"Apple\", 100, 5))\n    db.execute(\"INSERT INTO products (name, price_cents, stock) VALUES (?, ?, ?)\", (\"Banana\", 200, 0))\n    db.commit()\n    results = search_products(\"App\")\n    assert len(results) == 1\n    assert results[0][\"name\"] == \"Apple\"\n    in_stock_results = search_products(\"\", in_stock=True)\n    assert len(in_stock_results) == 1\n    assert in_stock_results[0][\"name\"] == \"Apple\"",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "retry_timeouts",
+   "mode": "search",
+   "tokens": 10108,
+   "related": [
+    "PaymentFailed",
+    "charge",
+    "refund",
+    "request",
+    "checkout",
+    "get_order",
+    "cancel_order",
+    "read_invoice",
+    "create_product"
+   ],
+   "findings": [
+    {
+     "file": "shop/payments.py",
+     "line": 15,
+     "severity": "medium",
+     "title": "Missing test coverage for payment request timeout retry logic",
+     "explanation": "The retry logic for payment request timeouts in call_api introduces critical retry behavior that lacks test coverage, risking silent failures or unexpected duplicate charges during network issues.",
+     "suggested_fix": "def test_call_api_retries_on_timeout(requests_mock):\n    requests_mock.post(\"https://api.payments.example/charges\", [\n        {\"exc\": requests.Timeout},\n        {\"exc\": requests.Timeout},\n        {\"json\": {\"id\": \"pay_123\"}, \"status_code\": 200}\n    ])\n    result = call_api(\"/charges\", {\"card\": \"tok_123\", \"amount\": 1000})\n    assert result == {\"id\": \"pay_123\"}",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "sign_in_form",
+   "mode": "search",
+   "tokens": 23264,
+   "related": [
+    "request",
+    "call_api",
+    "checkout",
+    "getReviews",
+    "change_password",
+    "getProducts",
+    "getProduct",
+    "get_user",
+    "add_to_cart",
+    "create_product"
+   ],
+   "findings": [
+    {
+     "file": "web/sign-in.ts",
+     "line": 10,
+     "severity": "medium",
+     "title": "Unvalidated redirect vulnerability via `next` query parameter",
+     "explanation": "Using user-controlled input (`next` parameter) directly in `location.href` allows open redirect vulnerabilities where users can be redirected to malicious external sites.",
+     "suggested_fix": "const next = new URLSearchParams(location.search).get(\"next\");\nlocation.href = next && next.startsWith(\"/\") && !next.startsWith(\"//\") ? next : \"/\";",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "web/sign-in.ts",
+     "line": 7,
+     "severity": "medium",
+     "title": "Button remains disabled on sign-in error",
+     "explanation": "When `submitSignIn` encounters an error during the `signIn` network request (such as incorrect credentials or a network failure), the exception is unhandled and the submit button remains permanently disabled and stuck in the 'Signing in...' state.",
+     "suggested_fix": "export async function submitSignIn(form: HTMLFormElement, button: HTMLButtonElement) {\n  button.disabled = true;\n  button.textContent = \"Signing in...\";\n  try {\n    const data = new FormData(form);\n    await signIn(String(data.get(\"email\")), String(data.get(\"password\")));\n    const next = new URLSearchParams(location.search).get(\"next\");\n    location.href = next ?? \"/\";\n  } catch (err) {\n    button.disabled = false;\n    button.textContent = \"Sign In\";\n    throw err;\n  }\n}",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "web/api.ts",
+     "line": 22,
+     "severity": "low",
+     "title": "Missing test for signIn API function",
+     "explanation": "The new `signIn` function in web/api.ts has no unit or integration tests covering its API call logic and error handling.",
+     "suggested_fix": "test(\"signIn posts credentials\", async () => {\n  // mock fetch or test API interaction\n});",
+     "agent": "testing",
+     "kept": true
+    },
+    {
+     "file": "web/sign-in.ts",
+     "line": 3,
+     "severity": "medium",
+     "title": "Missing test for submitSignIn",
+     "explanation": "The new `submitSignIn` function in web/sign-in.ts lacks tests to verify that it correctly disables the button, calls signIn with form data, and redirects according to the `next` query parameter.",
+     "suggested_fix": "test(\"submitSignIn disables button and redirects\", async () => {\n  const form = document.createElement(\"form\");\n  const emailInput = document.createElement(\"input\");\n  emailInput.name = \"email\";\n  emailInput.value = \"test@example.com\";\n  form.appendChild(emailInput);\n  const button = document.createElement(\"button\");\n  // mock signIn and test submitSignIn(form, button)\n});",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "price_range",
+   "mode": "search",
+   "tokens": 14981,
+   "related": [
+    "getProduct",
+    "getProducts",
+    "formatPrice",
+    "showProduct",
+    "list_products",
+    "showError",
+    "update_price",
+    "charge",
+    "create_product",
+    "get_product"
+   ],
+   "findings": [
+    {
+     "file": "web/product-page.ts",
+     "line": 16,
+     "severity": "medium",
+     "title": "Incorrect number sorting using default string sort",
+     "explanation": "JavaScript's Array.prototype.sort() sorts elements alphabetically by default. Sorting number elements with .sort() will incorrectly order prices, e.g., 1000 coming before 200, making prices[0] and prices[prices.length - 1] incorrect.",
+     "suggested_fix": "  const prices = products.map((product) => product.priceCents).sort((a, b) => a - b);",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "web/product-page.ts",
+     "line": 13,
+     "severity": "low",
+     "title": "Missing test for showPriceRange",
+     "explanation": "The newly added function showPriceRange contains non-trivial logic (sorting numbers, formatting prices, handling empty arrays) but has no unit or integration tests covering it.",
+     "suggested_fix": "import { expect, test, vi } from \"vitest\";\nimport { showPriceRange } from \"../web/product-page\";\nimport * as api from \"../web/api\";\n\ntest(\"showPriceRange displays min and max prices\", async () => {\n  vi.spyOn(api, \"getProducts\").mockResolvedValue([\n    { id: 1, name: \"A\", priceCents: 1000 },\n    { id: 2, name: \"B\", priceCents: 500 },\n    { id: 3, name: \"C\", priceCents: 2000 },\n  ]);\n  const element = document.createElement(\"div\");\n  await showPriceRange(element);\n  expect(element.textContent).toBe(\"All our products cost $5.00 to $20.00\");\n});",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "sales_of_month",
+   "mode": "search",
+   "tokens": 10638,
+   "related": [
+    "sales_by_day",
+    "best_sellers",
+    "checkout",
+    "my_orders",
+    "get_order",
+    "read_invoice",
+    "add_review",
+    "average_order",
+    "cancel_order",
+    "create_product"
+   ],
+   "findings": [
+    {
+     "file": "shop/reports.py",
+     "line": 34,
+     "severity": "low",
+     "title": "Missing test for sales_of_month",
+     "explanation": "The new sales_of_month function in shop/reports.py has no tests covering its functionality or permissions.",
+     "suggested_fix": "def test_sales_of_month(admin_user, regular_user, db):\n    with pytest.raises(NotAllowed):\n        sales_of_month(regular_user, 2023, 5)\n    # Add order, call sales_of_month(admin_user, 2023, 5), and assert expected output",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "edit_review",
+   "mode": "search",
+   "tokens": 10349,
+   "related": [
+    "require_login",
+    "get_db",
+    "add_review",
+    "change_password",
+    "update_price",
+    "make_admin",
+    "mark_shipped",
+    "delete_user",
+    "checkout",
+    "product_reviews"
+   ],
+   "findings": [
+    {
+     "file": "shop/reviews.py",
+     "line": 24,
+     "severity": "high",
+     "title": "Missing authorization check (IDOR) allows editing any user's review",
+     "explanation": "The `edit_review` function updates a review by `review_id` without verifying whether the review belongs to the currently logged-in user (`current_user[\"id\"]`). Any authenticated user can modify any other user's review by guessing or iterating over review IDs (IDOR vulnerability).",
+     "suggested_fix": "def edit_review(current_user, review_id, stars, text):\n    require_login(current_user)\n    if not 1 <= stars <= 5:\n        raise ValueError(\"stars must be 1 to 5\")\n    db = get_db()\n    cursor = db.execute(\n        \"UPDATE reviews SET stars = ?, text = ? WHERE id = ? AND user_id = ?\",\n        (stars, text, review_id, current_user[\"id\"]),\n    )\n    if cursor.rowcount == 0:\n        raise ValueError(\"review not found or not owned by user\")\n    db.commit()",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 21,
+     "severity": "medium",
+     "title": "Missing validation for stars range in edit_review",
+     "explanation": "The `edit_review` function allows updating a review without verifying that `stars` is within the valid range of 1 to 5, unlike `add_review` which performs this validation.",
+     "suggested_fix": "def edit_review(current_user, review_id, stars, text):\n    require_login(current_user)\n    if not 1 <= stars <= 5:\n        raise ValueError(\"stars must be 1 to 5\")\n    db = get_db()\n    db.execute(\"UPDATE reviews SET stars = ?, text = ? WHERE id = ?\", (stars, text, review_id))\n    db.commit()",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 21,
+     "severity": "medium",
+     "title": "Missing test for edit_review",
+     "explanation": "The new edit_review function has no tests covering its functionality or input/authorization validation.",
+     "suggested_fix": "def test_edit_review():\n    user = {\"id\": 1}\n    other_user = {\"id\": 2}\n    db = get_db()\n    cursor = db.execute(\"INSERT INTO reviews (user_id, product_id, stars, text) VALUES (?, ?, ?, ?)\", (user[\"id\"], 1, 3, \"Mediocre\"))\n    review_id = cursor.lastrowid\n    db.commit()\n\n    edit_review(user, review_id, 5, \"Great!\")\n    \n    row = fetch_one(\"SELECT stars, text FROM reviews WHERE id = ?\", (review_id,))\n    assert row[\"stars\"] == 5\n    assert row[\"text\"] == \"Great!\"\n\n    with pytest.raises(NotAllowed):\n        edit_review(None, review_id, 1, \"Bad\")\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "stock_at_checkout",
+   "mode": "search",
+   "tokens": 5793,
+   "related": [
+    "mark_shipped",
+    "update_price",
+    "delete_product",
+    "get_product",
+    "cancel_order",
+    "add_to_cart",
+    "cart_total",
+    "cart_items",
+    "create_product"
+   ],
+   "findings": [],
+   "run": 2
+  },
+  {
+   "case": "stronger_password_hash",
+   "mode": "search",
+   "tokens": 5226,
+   "related": [
+    "change_password",
+    "test_check_password",
+    "check_password",
+    "NotAllowed",
+    "delete_user",
+    "require_admin",
+    "make_admin",
+    "showProduct",
+    "test_require_admin_blocks_normal_users"
+   ],
+   "findings": [],
+   "run": 2
+  },
+  {
+   "case": "clean_shipping_costs",
+   "mode": "search",
+   "tokens": 18542,
+   "related": [
+    "cart_total",
+    "test_cart_total_adds_all_items",
+    "test_cart_total_of_an_empty_cart",
+    "checkout",
+    "cart_items",
+    "add_to_cart",
+    "list_products",
+    "clear_cart",
+    "create_product",
+    "update_price"
+   ],
+   "findings": [
+    {
+     "file": "shop/cart.py",
+     "line": 38,
+     "severity": "high",
+     "title": "Checkout does not include shipping costs in total_cents",
+     "explanation": "The newly introduced shipping_cents function calculates shipping cost, but checkout in shop/orders.py does not include shipping in total_cents or charge customers for shipping. As a result, orders are created and charged without accounting for shipping costs.",
+     "suggested_fix": "",
+     "agent": "correctness",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "clean_delete_review",
+   "mode": "search",
+   "tokens": 9249,
+   "related": [
+    "NotAllowed",
+    "require_login",
+    "get_db",
+    "add_review",
+    "change_password",
+    "delete_user",
+    "get_order",
+    "delete_product",
+    "checkout",
+    "update_price"
+   ],
+   "findings": [],
+   "run": 2
+  },
+  {
+   "case": "apply_discount",
+   "mode": "search",
+   "tokens": 16220,
+   "related": [
+    "get_db",
+    "update_price",
+    "create_product",
+    "delete_product",
+    "change_password",
+    "make_admin",
+    "add_review",
+    "cancel_order",
+    "mark_shipped",
+    "delete_user"
+   ],
+   "findings": [
+    {
+     "file": "shop/products.py",
+     "line": 45,
+     "severity": "high",
+     "title": "SQL injection via product_id",
+     "explanation": "The apply_discount function takes product_id directly from parameters and formats it into a raw SQL query string via f-string interpolation, creating a SQL injection vulnerability.",
+     "suggested_fix": "    product = db.execute(\"SELECT price_cents FROM products WHERE id = ?\", (product_id,)).fetchone()",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "high",
+     "title": "Missing authorization check (require_admin)",
+     "explanation": "The apply_discount function lacks a call to require_admin(current_user) or any authorization check, allowing unauthorized users to modify product prices.",
+     "suggested_fix": "def apply_discount(current_user, product_id, percent):\n    require_admin(current_user)",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 45,
+     "severity": "high",
+     "title": "Missing check for non-existent product",
+     "explanation": "When product_id does not exist in the database, db.execute(...).fetchone() returns None, causing a TypeError on line 46 when trying to access product[\"price_cents\"].",
+     "suggested_fix": "    product = db.execute(\"SELECT price_cents FROM products WHERE id = ?\", (product_id,)).fetchone()\n    if not product:\n        raise ValueError(\"product not found\")",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "medium",
+     "title": "Missing test for apply_discount",
+     "explanation": "The newly added `apply_discount` function has no tests covering its functionality or permission requirements.",
+     "suggested_fix": "def test_apply_discount():\n    db = get_db()\n    cursor = db.execute(\"INSERT INTO products (name, price_cents, stock) VALUES (?, ?, ?)\", (\"Test Product\", 1000, 10))\n    product_id = cursor.lastrowid\n    db.commit()\n    \n    admin_user = {\"id\": 1, \"is_admin\": 1}\n    new_price = apply_discount(admin_user, product_id, 20)\n    assert new_price == 800\n    \n    product = db.execute(\"SELECT price_cents FROM products WHERE id = ?\", (product_id,)).fetchone()\n    assert product[\"price_cents\"] == 800\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "admin_check_returns_bool",
+   "mode": "search",
+   "tokens": 6069,
+   "related": [
+    "test_require_admin_blocks_normal_users",
+    "make_admin",
+    "mark_shipped",
+    "create_product",
+    "update_price",
+    "sales_by_day",
+    "average_order",
+    "best_sellers",
+    "delete_user",
+    "get_user"
+   ],
+   "findings": [
+    {
+     "file": "shop/auth.py",
+     "line": 17,
+     "severity": "high",
+     "title": "Authorization check removed from require_admin",
+     "explanation": "The require_admin function no longer raises an exception when a non-admin user is passed; it merely returns False. Since multiple administrative actions (such as make_admin, delete_user, mark_shipped, etc.) call require_admin(current_user) expecting it to block unauthorized access by raising an exception, this change effectively removes authorization enforcement across the application, allowing any logged-in user to perform admin operations.",
+     "suggested_fix": "def require_admin(user):\n    require_login(user)\n    if not user[\"is_admin\"]:\n        raise NotAllowed(\"admins only\")",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/auth.py",
+     "line": 17,
+     "severity": "medium",
+     "title": "Missing test for require_admin return value",
+     "explanation": "The require_admin function was changed to return a boolean instead of raising an exception for non-admin users, but no test covers this new return value or checks that it returns True for admins and False for non-admins.",
+     "suggested_fix": "def test_require_admin_return_value():\n    assert require_admin({\"id\": 1, \"is_admin\": True}) is True\n    assert require_admin({\"id\": 2, \"is_admin\": False}) is False",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "backup_command",
+   "mode": "search",
+   "tokens": 13042,
+   "related": [
+    "require_admin",
+    "save_product_image",
+    "create_product",
+    "delete_product",
+    "make_admin",
+    "add_review",
+    "update_price",
+    "delete_user",
+    "mark_shipped",
+    "best_sellers"
+   ],
+   "findings": [
+    {
+     "file": "shop/files.py",
+     "line": 31,
+     "severity": "high",
+     "title": "Command injection via shell=True with user input",
+     "explanation": "Using `shell=True` with unvalidated user input (`backup_name`) in `subprocess.run` allows arbitrary command injection, enabling malicious administrators or attackers who compromise an admin account to execute arbitrary shell commands on the server.",
+     "suggested_fix": "subprocess.run([\"tar\", \"-czf\", f\"/var/backups/{backup_name}.tar.gz\", str(UPLOADS)], check=True)",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/files.py",
+     "line": 29,
+     "severity": "medium",
+     "title": "Missing test for backup_images",
+     "explanation": "The new function backup_images has no tests covering its functionality or permission checks.",
+     "suggested_fix": "def test_backup_images_admin(monkeypatch):\n    called = []\n    monkeypatch.setattr(subprocess, \"run\", lambda *a, **kw: called.append(a))\n    backup_images({\"is_admin\": True}, \"test_backup\")\n    assert len(called) == 1\n\ndef test_backup_images_non_admin():\n    with pytest.raises(NotAllowed):\n        backup_images({\"is_admin\": False}, \"test_backup\")",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "download_path",
+   "mode": "search",
+   "tokens": 5655,
+   "related": [
+    "save_product_image",
+    "read_invoice",
+    "get_product",
+    "get_user",
+    "create_product",
+    "safe_path",
+    "product_reviews",
+    "add_to_cart",
+    "getProducts",
+    "update_price"
+   ],
+   "findings": [
+    {
+     "file": "shop/files.py",
+     "line": 29,
+     "severity": "high",
+     "title": "Path traversal vulnerability in read_product_image",
+     "explanation": "read_product_image uses (UPLOADS / name).read_bytes() directly without validating that the path stays within the UPLOADS directory using safe_path(). This allows path traversal attacks (e.g. passing names like '../../../etc/passwd') to read arbitrary files on the system.",
+     "suggested_fix": "def read_product_image(name):\n    return safe_path(UPLOADS, name).read_bytes()",
+     "agent": "security",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "order_total_owner",
+   "mode": "search",
+   "tokens": 13816,
+   "related": [
+    "require_login",
+    "fetch_one",
+    "get_order",
+    "my_orders",
+    "checkout",
+    "average_order",
+    "cancel_order",
+    "sales_by_day",
+    "update_price",
+    "change_password"
+   ],
+   "findings": [
+    {
+     "file": "shop/orders.py",
+     "line": 55,
+     "severity": "high",
+     "title": "Missing authorization check allows IDOR to view arbitrary order totals",
+     "explanation": "The `order_total` function only checks `require_login(current_user)` and queries the order by ID without verifying if `order[\"user_id\"] == current_user[\"id\"]` or if the user is an admin, allowing any logged-in user to view the total of any other user's order by guessing its ID (Insecure Direct Object Reference).",
+     "suggested_fix": "def order_total(current_user, order_id):\n    order = get_order(current_user, order_id)\n    return order[\"total_cents\"]",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 57,
+     "severity": "high",
+     "title": "Missing authorization check in order_total function allows unauthorized access to order totals",
+     "explanation": "The `order_total` function queries the `orders` table by `id` without checking if the order belongs to the current user (unlike `get_order`), allowing any authenticated user to view the total of any other user's order by guessing its ID.",
+     "suggested_fix": "def order_total(current_user, order_id):\n    order = get_order(current_user, order_id)\n    return order[\"total_cents\"]",
+     "agent": "correctness",
+     "kept": false
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 55,
+     "severity": "medium",
+     "title": "Missing test for order_total function",
+     "explanation": "The new function `order_total` is not covered by any unit test. A test is needed to verify that it correctly returns the order total and handles missing orders or unauthorized access.",
+     "suggested_fix": "def test_order_total(client, auth_user, admin_user):\n    user = auth_user()\n    db = get_db()\n    cursor = db.execute(\"INSERT INTO orders (user_id, total_cents, payment_id, status) VALUES (?, ?, ?, ?)\", (user[\"id\"], 1500, \"pay_123\", \"paid\"))\n    order_id = cursor.lastrowid\n    db.commit()\n\n    assert order_total(user, order_id) == 1500\n\n    other_user = auth_user()\n    with pytest.raises(NotAllowed):\n        order_total(other_user, order_id)\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "hardcoded_key",
+   "mode": "search",
+   "tokens": 10422,
+   "related": [
+    "PaymentFailed",
+    "call_api",
+    "charge",
+    "refund",
+    "checkout",
+    "cart_total",
+    "get_order",
+    "cancel_order",
+    "add_review",
+    "test_cart_total_adds_all_items"
+   ],
+   "findings": [
+    {
+     "file": "shop/payments.py",
+     "line": 29,
+     "severity": "high",
+     "title": "Hardcoded secret API key",
+     "explanation": "A live API secret key is hardcoded directly into the source code (`BACKUP_KEY = \"pay_live_9f2c4e81b7d3460aa1c5\"`), which exposes sensitive credentials in version control.",
+     "suggested_fix": "BACKUP_KEY = os.environ[\"BACKUP_PAYMENTS_KEY\"]",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/payments.py",
+     "line": 32,
+     "severity": "medium",
+     "title": "Missing test for charge_backup",
+     "explanation": "The new function charge_backup has real logic making an external HTTP POST request and handling responses, but no tests cover it.",
+     "suggested_fix": "def test_charge_backup_success(requests_mock):\n    requests_mock.post(\"https://backup.payments.example/charges\", json={\"id\": \"pay_backup_123\"}, status_code=200)\n    payment_id = charge_backup(\"tok_123\", 1000)\n    assert payment_id == \"pay_backup_123\"\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "average_stars",
+   "mode": "search",
+   "tokens": 15494,
+   "related": [
+    "product_reviews",
+    "add_review",
+    "get_product",
+    "average_order",
+    "getReviews",
+    "cart_total",
+    "best_sellers",
+    "sales_by_day",
+    "add_to_cart",
+    "delete_product"
+   ],
+   "findings": [
+    {
+     "file": "shop/reviews.py",
+     "line": 23,
+     "severity": "high",
+     "title": "ZeroDivisionError when product has no reviews",
+     "explanation": "When a product has no reviews, len(reviews) will be 0, causing a ZeroDivisionError when dividing by len(reviews).",
+     "suggested_fix": "def average_stars(product_id):\n    reviews = product_reviews(product_id)\n    if not reviews:\n        return 0\n    return round(sum(review[\"stars\"] for review in reviews) / len(reviews), 1)",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 21,
+     "severity": "low",
+     "title": "Missing unit tests for average_stars",
+     "explanation": "The new function average_stars has no unit tests covering its functionality or edge cases such as division by zero when there are no reviews.",
+     "suggested_fix": "def test_average_stars():\n    # Add a test verifying average_stars correctly calculates average and handles empty reviews if applicable\n    pass",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "paging_off_by_one",
+   "mode": "search",
+   "tokens": 23974,
+   "related": [
+    "fetch_all",
+    "list_products",
+    "product_reviews",
+    "add_review",
+    "best_sellers",
+    "cart_items",
+    "get_product",
+    "my_orders",
+    "get_user",
+    "get_order"
+   ],
+   "findings": [
+    {
+     "file": "shop/reviews.py",
+     "line": 25,
+     "severity": "medium",
+     "title": "Incorrect pagination offset calculation",
+     "explanation": "In pagination calculations, the offset should typically be calculated as `(page - 1) * PAGE_SIZE` (as seen in `shop/products.py`), whereas `page * PAGE_SIZE` skips the first page of items and can cause pagination overlap or incorrect slicing.",
+     "suggested_fix": "        (product_id, PAGE_SIZE, (page - 1) * PAGE_SIZE),",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 25,
+     "severity": "medium",
+     "title": "Incorrect pagination offset calculation in reviews_page",
+     "explanation": "In list_products, pagination offset is correctly computed as `(page - 1) * PAGE_SIZE`. However, in reviews_page, offset is computed as `page * PAGE_SIZE`, which skips the first page entirely when `page=1` and causes off-by-one errors for subsequent pages.",
+     "suggested_fix": "    offset = (page - 1) * PAGE_SIZE\n    return fetch_all(\n        \"SELECT user_id, stars, text FROM reviews WHERE product_id = ? ORDER BY id LIMIT ? OFFSET ?\",\n        (product_id, PAGE_SIZE, offset),\n    )",
+     "agent": "correctness",
+     "kept": false
+    },
+    {
+     "file": "shop/reviews.py",
+     "line": 22,
+     "severity": "low",
+     "title": "Missing test for reviews_page",
+     "explanation": "The new function reviews_page is not covered by any tests in the codebase.",
+     "suggested_fix": "def test_reviews_page():\n    db = get_db()\n    user = {\"id\": 1, \"name\": \"Alice\", \"is_admin\": False}\n    product_id = 1\n    add_review(user, product_id, 5, \"Great!\")\n    reviews = reviews_page(product_id, page=1)\n    assert len(reviews) == 1\n    assert reviews[0][\"stars\"] == 5\n    assert reviews[0][\"text\"] == \"Great!\"",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "cart_total_in_dollars",
+   "mode": "search",
+   "tokens": 6041,
+   "related": [
+    "checkout",
+    "test_cart_total_of_an_empty_cart",
+    "test_cart_total_adds_all_items",
+    "cart_items",
+    "average_order",
+    "sales_by_day",
+    "add_to_cart",
+    "list_products",
+    "my_orders"
+   ],
+   "findings": [
+    {
+     "file": "shop/cart.py",
+     "line": 25,
+     "severity": "high",
+     "title": "cart_total returns dollars instead of cents, breaking orders and payments",
+     "explanation": "`cart_total` now divides the sum by 100 to return dollars, but `checkout()` in `shop/orders.py` passes this result directly to `charge()` and stores it in the database column `total_cents`. This causes payment systems to charge 1/100th of the intended amount (or fractional cents causing rounding issues) and corrupts financial records.",
+     "suggested_fix": "return sum(item[\"price_cents\"] * item[\"quantity\"] for item in items)",
+     "agent": "correctness",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "refund_in_dollars",
+   "mode": "search",
+   "tokens": 28563,
+   "related": [
+    "require_admin",
+    "get_order",
+    "refund",
+    "cancel_order",
+    "update_price",
+    "checkout",
+    "average_order",
+    "create_product",
+    "sales_by_day",
+    "mark_shipped"
+   ],
+   "findings": [
+    {
+     "file": "shop/orders.py",
+     "line": 61,
+     "severity": "high",
+     "title": "Incorrect amount unit and floating point math passed to refund function",
+     "explanation": "The `refund` function expects `amount_cents` (as seen in `cancel_order` passing `order[\"total_cents\"]` and `shop/payments.py`), but `refund_percent` converts `total_cents` to dollars via float division (`order[\"total_cents\"] / 100`), multiplies by the percentage, and passes floating-point dollars (e.g. `12.5`) to `refund`. This causes severe monetary rounding errors and incorrect refund amounts sent to the payment gateway (e.g. refunding 10 cents instead of 1000 cents).",
+     "suggested_fix": "    refund_cents = round(order[\"total_cents\"] * percent / 100)\n    refund(order[\"payment_id\"], refund_cents)",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 61,
+     "severity": "high",
+     "title": "Incorrect currency unit and floating-point calculation in refund_percent",
+     "explanation": "The codebase uses integer cents for all monetary values (as noted in `cart_total`), but `refund_percent` converts `total_cents` to dollars (`order[\"total_cents\"] / 100`), calculates the refund in dollars via floating point multiplication, and passes that float to `refund()`, which expects `amount_cents`. This causes incorrect refund amounts due to floating-point rounding issues and passes the wrong unit (dollars instead of cents) to the payments API.",
+     "suggested_fix": "    amount_cents = round(order[\"total_cents\"] * percent / 100)\n    refund(order[\"payment_id\"], amount_cents)",
+     "agent": "correctness",
+     "kept": false
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 55,
+     "severity": "medium",
+     "title": "Missing test for refund_percent",
+     "explanation": "The new function refund_percent has no unit or integration tests checking its functionality, input validation, or admin permission requirement.",
+     "suggested_fix": "def test_refund_percent_admin():\n    admin = {\"id\": 1, \"is_admin\": True}\n    order = {\"id\": 10, \"user_id\": 2, \"total_cents\": 1000, \"payment_id\": \"pay_123\", \"status\": \"paid\"}\n    # mock fetch_one for get_order and refund call\n    # call refund_percent(admin, 10, 50)\n    # assert refund was called with correct amount_cents (500)\n",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "query_in_loop",
+   "mode": "search",
+   "tokens": 12556,
+   "related": [
+    "cart_items",
+    "fetch_all",
+    "get_product",
+    "add_to_cart",
+    "get_user",
+    "product_reviews",
+    "my_orders",
+    "clear_cart",
+    "get_order",
+    "list_products"
+   ],
+   "findings": [
+    {
+     "file": "shop/cart.py",
+     "line": 38,
+     "severity": "medium",
+     "title": "N+1 query inside loop in cart_details",
+     "explanation": "The cart_details function executes a database query inside a loop to fetch product details for each item in the cart, which is an N+1 query performance issue. It can be efficiently achieved with a single SQL JOIN (similar to cart_items).",
+     "suggested_fix": "def cart_details(user_id):\n    return cart_items(user_id)",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/cart.py",
+     "line": 35,
+     "severity": "low",
+     "title": "Missing test for cart_details",
+     "explanation": "The new function cart_details has real logic to fetch and list a user's cart items with product details, but there are no tests covering it in the test suite.",
+     "suggested_fix": "def test_cart_details():\n    user_id = create_test_user()\n    product_id = create_test_product(name=\"Test Product\")\n    add_to_cart(user_id, product_id, 2)\n    details = cart_details(user_id)\n    assert details == [{\"name\": \"Test Product\", \"quantity\": 2}]",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "missing_await",
+   "mode": "search",
+   "tokens": 8979,
+   "related": [
+    "getProduct",
+    "formatPrice",
+    "showProduct",
+    "get_product",
+    "update_price",
+    "create_product",
+    "list_products",
+    "getProducts",
+    "cart_total",
+    "format.test.ts"
+   ],
+   "findings": [
+    {
+     "file": "web/product-page.ts",
+     "line": 14,
+     "severity": "high",
+     "title": "Unawaited asynchronous function call returns a Promise instead of product data",
+     "explanation": "`getProduct` is an asynchronous function returning a Promise, but `setPageTitle` does not `await` it. As a result, `product` is a Promise object rather than the Product data, causing `product.name` and `product.priceCents` to be undefined and resulting in \"undefined for $NaN\".",
+     "suggested_fix": "export async function setPageTitle(id: number) {\n  const product = await getProduct(id);\n  document.title = `${product.name} for ${formatPrice(product.priceCents)}`;\n}",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "web/product-page.ts",
+     "line": 13,
+     "severity": "low",
+     "title": "Missing test for setPageTitle",
+     "explanation": "The new function setPageTitle is not covered by any tests in the codebase.",
+     "suggested_fix": "test(\"setPageTitle updates document title\", () => {\n  // test implementation\n});",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "review_html",
+   "mode": "search",
+   "tokens": 8915,
+   "related": [
+    "getProduct",
+    "getReviews",
+    "product_reviews",
+    "showProduct",
+    "add_review",
+    "showError",
+    "getProducts",
+    "get_product",
+    "list_products",
+    "charge"
+   ],
+   "findings": [
+    {
+     "file": "web/product-page.ts",
+     "line": 15,
+     "severity": "high",
+     "title": "Cross-Site Scripting (XSS) via unescaped review text",
+     "explanation": "Review text is inserted directly into the DOM using innerHTML without HTML escaping, which allows Stored Cross-Site Scripting (XSS) if review text contains malicious HTML/JavaScript.",
+     "suggested_fix": "element.innerHTML = reviews.map((review) => `<li>${review.stars} stars: ${escapeHtml(review.text)}</li>`).join(\"\");",
+     "agent": "security",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "missing_commit",
+   "mode": "search",
+   "tokens": 10100,
+   "related": [
+    "require_admin",
+    "get_db",
+    "update_price",
+    "delete_product",
+    "create_product",
+    "make_admin",
+    "change_password",
+    "add_review",
+    "mark_shipped",
+    "cancel_order"
+   ],
+   "findings": [
+    {
+     "file": "shop/products.py",
+     "line": 48,
+     "severity": "medium",
+     "title": "Missing database commit in set_stock",
+     "explanation": "The function executes a database update to set product stock, but it forgets to call db.commit() to persist the changes to the database.",
+     "suggested_fix": "    db.execute(\"UPDATE products SET stock = ? WHERE id = ?\", (stock, product_id))\n    db.commit()",
+     "agent": "security",
+     "kept": false
+    },
+    {
+     "file": "shop/products.py",
+     "line": 48,
+     "severity": "high",
+     "title": "Missing database commit in set_stock",
+     "explanation": "The function modifies the database with UPDATE but misses calling db.commit(), causing the stock update to be discarded.",
+     "suggested_fix": "    db.execute(\"UPDATE products SET stock = ? WHERE id = ?\", (stock, product_id))\n    db.commit()",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "medium",
+     "title": "Missing tests for set_stock",
+     "explanation": "The new `set_stock` function in `shop/products.py` modifies product data and enforces authorization and validation rules, but there is no corresponding test covering it.",
+     "suggested_fix": "def test_set_stock(client, admin_user, regular_user):\n    product_id = create_test_product(admin_user, \"Test Item\", 1000)\n    set_stock(admin_user, product_id, 42)\n    assert get_product(product_id)[\"stock\"] == 42\n\n    with pytest.raises(ValueError):\n        set_stock(admin_user, product_id, -1)\n\n    with pytest.raises(NotAllowed):\n        set_stock(regular_user, product_id, 10)",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "payment_error_ignored",
+   "mode": "search",
+   "tokens": 14104,
+   "related": [
+    "get_db",
+    "get_order",
+    "PaymentFailed",
+    "charge",
+    "refund",
+    "checkout",
+    "cancel_order",
+    "update_price",
+    "mark_shipped",
+    "change_password"
+   ],
+   "findings": [
+    {
+     "file": "shop/orders.py",
+     "line": 65,
+     "severity": "high",
+     "title": "Marking order as paid despite payment failure",
+     "explanation": "When payment fails and PaymentFailed is caught, retry_payment updates the order status to 'paid' with payment_id = None, marking a failed payment as successful without a valid charge.",
+     "suggested_fix": "    try:\n        payment_id = charge(card_token, order[\"total_cents\"])\n    except PaymentFailed:\n        raise\n    db = get_db()\n    db.execute(\"UPDATE orders SET status = 'paid', payment_id = ? WHERE id = ?\", (payment_id, order_id))\n    db.commit()",
+     "agent": "security",
+     "kept": true
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 60,
+     "severity": "high",
+     "title": "Payment failure is ignored and order is marked as paid",
+     "explanation": "If `charge` raises `PaymentFailed`, the exception is caught and ignored (`pass`), and then the order status is unconditionally updated to `'paid'` with `payment_id = None`. This marks an unpaid or failed payment order as paid even though no successful charge took place.",
+     "suggested_fix": "    payment_id = charge(card_token, order[\"total_cents\"])\n    db = get_db()\n    db.execute(\"UPDATE orders SET status = 'paid', payment_id = ? WHERE id = ?\", (payment_id, order_id))\n    db.commit()",
+     "agent": "correctness",
+     "kept": true
+    },
+    {
+     "file": "shop/orders.py",
+     "line": 55,
+     "severity": "medium",
+     "title": "Missing tests for retry_payment",
+     "explanation": "The new function retry_payment has no tests covering its functionality, success cases, or error handling.",
+     "suggested_fix": "def test_retry_payment(client):\n    user = {\"id\": 1, \"is_admin\": False}\n    # setup order and test retry_payment\n    pass",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "clean_rename_product",
+   "mode": "search",
+   "tokens": 12001,
+   "related": [
+    "NotAllowed",
+    "require_admin",
+    "get_db",
+    "update_price",
+    "change_password",
+    "create_product",
+    "delete_product",
+    "make_admin",
+    "add_review",
+    "add_to_cart"
+   ],
+   "findings": [
+    {
+     "file": "shop/products.py",
+     "line": 43,
+     "severity": "low",
+     "title": "untested edge case",
+     "explanation": "The function rename_product handles non-existent product IDs by checking updated.rowcount == 0 and raising a ValueError, but the only test case for a non-existent ID (product_id=99) tests input validation combined with empty name check or similar. Wait, actually, let's look at test_rename_product_rejects_bad_input: it tests product_id=99 with name='Mug', which raises ValueError(\"no such product\"). However, there is no test verifying that updating a valid product that does not exist raises the specific \"no such product\" error cleanly or that a non-existent product ID behaves correctly when the name IS valid (e.g. product_id=99 with name=\"Mug\"). Wait, product_id=99 with name=\"Mug\" IS tested in test_rename_product_rejects_bad_input, which asserts pytest.raises(ValueError). But is there any other untested code or edge case? Let's check rename_product line 43: def rename_product(current_user, product_id, name): - wait, all paths of rename_product are covered by the tests in tests/test_products.py.",
+     "suggested_fix": "",
+     "agent": "testing",
+     "kept": true
+    }
+   ],
+   "run": 2
+  },
+  {
+   "case": "clean_cart_total_loop",
+   "mode": "search",
+   "tokens": 6015,
+   "related": [
+    "checkout",
+    "test_cart_total_of_an_empty_cart",
+    "test_cart_total_adds_all_items",
+    "cart_items",
+    "add_to_cart",
+    "clear_cart",
+    "average_order",
+    "sales_by_day",
+    "update_price"
+   ],
+   "findings": [],
+   "run": 2
+  },
+  {
+   "case": "clean_format_stars",
+   "mode": "search",
+   "tokens": 7095,
+   "related": [
+    "formatPrice",
+    "escapeHtml",
+    "add_review",
+    "showProduct",
+    "add_to_cart",
+    "test_cart_total_adds_all_items",
+    "product_reviews",
+    "test_cart_total_of_an_empty_cart",
+    "getReviews"
+   ],
+   "findings": [],
+   "run": 2
+  },
+  {
+   "case": "clean_low_stock",
+   "mode": "search",
+   "tokens": 10666,
+   "related": [
+    "NotAllowed",
+    "require_admin",
+    "fetch_all",
+    "best_sellers",
+    "create_product",
+    "sales_by_day",
+    "average_order",
+    "get_order",
+    "my_orders",
+    "list_products"
+   ],
+   "findings": [],
+   "run": 2
+  },
+  {
+   "case": "clean_readme",
+   "mode": "search",
+   "tokens": 3738,
+   "related": [
+    "call_api",
+    "charge",
+    "cart_total",
+    "checkout",
+    "list_products",
+    "cancel_order",
+    "get_order",
+    "make_admin",
+    "PaymentFailed",
+    "refund"
+   ],
+   "findings": [],
+   "run": 2
+  }
+ ]
+}
